@@ -28,7 +28,10 @@ data class UserSettings(
     val alarmToneUri: String? = null,
     val defaultAmbientSound: AmbientSound = AmbientSound.RAIN,
     val ambientFadeTimerMinutes: Int = 30,
-    val ambientVolume: Float = 0.55f
+    val ambientVolume: Float = 0.55f,
+    val recordAudioClips: Boolean = true,
+    val clipSensitivity: Int = 1, // 0 = Low, 1 = Medium, 2 = High
+    val clipRetentionDays: Int = 14
 )
 
 class UserSettingsDataStore(private val context: Context) {
@@ -46,6 +49,9 @@ class UserSettingsDataStore(private val context: Context) {
         val DEFAULT_AMBIENT_SOUND = stringPreferencesKey("default_ambient_sound")
         val AMBIENT_FADE_MINUTES = intPreferencesKey("ambient_fade_minutes")
         val AMBIENT_VOLUME = floatPreferencesKey("ambient_volume")
+        val RECORD_AUDIO_CLIPS = booleanPreferencesKey("record_audio_clips")
+        val CLIP_SENSITIVITY = intPreferencesKey("clip_sensitivity")
+        val CLIP_RETENTION_DAYS = intPreferencesKey("clip_retention_days")
     }
 
     val settings: Flow<UserSettings> = context.dataStore.data.map { prefs ->
@@ -61,7 +67,10 @@ class UserSettingsDataStore(private val context: Context) {
             alarmToneUri = prefs[Keys.ALARM_TONE_URI],
             defaultAmbientSound = AmbientSound.fromName(prefs[Keys.DEFAULT_AMBIENT_SOUND] ?: AmbientSound.RAIN.name),
             ambientFadeTimerMinutes = prefs[Keys.AMBIENT_FADE_MINUTES] ?: 30,
-            ambientVolume = prefs[Keys.AMBIENT_VOLUME] ?: 0.55f
+            ambientVolume = prefs[Keys.AMBIENT_VOLUME] ?: 0.55f,
+            recordAudioClips = prefs[Keys.RECORD_AUDIO_CLIPS] ?: true,
+            clipSensitivity = prefs[Keys.CLIP_SENSITIVITY] ?: 1,
+            clipRetentionDays = prefs[Keys.CLIP_RETENTION_DAYS] ?: 14
         )
     }
 
@@ -108,5 +117,17 @@ class UserSettingsDataStore(private val context: Context) {
             it[Keys.AMBIENT_FADE_MINUTES] = fadeMinutes.coerceIn(0, 120)
             it[Keys.AMBIENT_VOLUME] = volume.coerceIn(0.05f, 1.0f)
         }
+    }
+
+    suspend fun updateRecordAudioClips(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.RECORD_AUDIO_CLIPS] = enabled }
+    }
+
+    suspend fun updateClipSensitivity(level: Int) {
+        context.dataStore.edit { it[Keys.CLIP_SENSITIVITY] = level.coerceIn(0, 2) }
+    }
+
+    suspend fun updateClipRetentionDays(days: Int) {
+        context.dataStore.edit { it[Keys.CLIP_RETENTION_DAYS] = days.coerceIn(1, 90) }
     }
 }

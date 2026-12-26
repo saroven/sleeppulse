@@ -57,4 +57,26 @@ interface SleepDao {
 
     @Query("DELETE FROM sleep_sessions")
     suspend fun clearAllSessions()
+
+    // Audio clips (snore / sleep-talk)
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAudioClip(clip: AudioClipEntity): Long
+
+    @Query("SELECT * FROM audio_clips WHERE sessionId = :sessionId ORDER BY timestampMillis ASC")
+    fun observeClipsForSession(sessionId: Long): Flow<List<AudioClipEntity>>
+
+    @Query("SELECT * FROM audio_clips WHERE sessionId = :sessionId ORDER BY timestampMillis ASC")
+    suspend fun getClipsForSession(sessionId: Long): List<AudioClipEntity>
+
+    @Query("SELECT * FROM audio_clips WHERE timestampMillis < :cutoffMillis")
+    suspend fun getClipsOlderThan(cutoffMillis: Long): List<AudioClipEntity>
+
+    @Query("SELECT * FROM audio_clips")
+    suspend fun getAllClips(): List<AudioClipEntity>
+
+    @Query("DELETE FROM audio_clips WHERE id = :clipId")
+    suspend fun deleteClip(clipId: Long)
+
+    @Query("DELETE FROM audio_clips WHERE timestampMillis < :cutoffMillis")
+    suspend fun deleteClipsOlderThan(cutoffMillis: Long)
 }

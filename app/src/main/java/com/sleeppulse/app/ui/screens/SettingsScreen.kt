@@ -66,6 +66,9 @@ fun SettingsScreen(
     onUpdateFadeInSeconds: (Int) -> Unit,
     onUpdateVibrate: (Boolean) -> Unit,
     onUpdateAlarmToneUri: (String?) -> Unit,
+    onUpdateRecordAudioClips: (Boolean) -> Unit,
+    onUpdateClipSensitivity: (Int) -> Unit,
+    onUpdateClipRetentionDays: (Int) -> Unit,
     onShareCsv: () -> Unit,
     onShareJson: () -> Unit,
     onClearAllData: () -> Unit
@@ -270,6 +273,62 @@ fun SettingsScreen(
             }
         }
 
+        // Snore & Sleep-Talk Audio Clips card
+        Card(
+            colors = CardDefaults.cardColors(containerColor = SleepColors.Surface),
+            shape = RoundedCornerShape(20.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Snore & Sleep-Talk Clips", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Save short WAV clips only on loud sound events",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = SleepColors.TextMuted
+                        )
+                    }
+                    Switch(
+                        checked = settings.recordAudioClips,
+                        onCheckedChange = onUpdateRecordAudioClips
+                    )
+                }
+
+                if (settings.recordAudioClips) {
+                    Column {
+                        Text("Detection Sensitivity", style = MaterialTheme.typography.bodyLarge)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(0 to "Low", 1 to "Medium", 2 to "High").forEach { (lvl, label) ->
+                                FilterChip(
+                                    selected = settings.clipSensitivity == lvl,
+                                    onClick = { onUpdateClipSensitivity(lvl) },
+                                    label = { Text(label) }
+                                )
+                            }
+                        }
+                    }
+
+                    Column {
+                        Text("Auto-delete clips older than:", style = MaterialTheme.typography.bodyLarge)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(7, 14, 30).forEach { days ->
+                                FilterChip(
+                                    selected = settings.clipRetentionDays == days,
+                                    onClick = { onUpdateClipRetentionDays(days) },
+                                    label = { Text("${days}d") }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // Data & Privacy Card
         Card(
             colors = CardDefaults.cardColors(containerColor = SleepColors.Surface),
@@ -279,7 +338,7 @@ fun SettingsScreen(
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Data & Privacy", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "100% offline. Microphone audio is analyzed in memory only and never recorded or uploaded. $sessionCount sessions stored locally.",
+                    "100% offline. No data is ever uploaded. When clip recording is enabled, short event clips are stored strictly in private app storage and auto-deleted after ${settings.clipRetentionDays} days. $sessionCount sessions stored locally.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = SleepColors.TextMuted
                 )

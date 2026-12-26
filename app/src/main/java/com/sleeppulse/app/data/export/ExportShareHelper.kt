@@ -33,4 +33,21 @@ object ExportShareHelper {
         }
         context.startActivity(Intent.createChooser(intent, "Export Sleep History"))
     }
+
+    fun shareAudioClip(context: Context, filePath: String, label: String) {
+        val file = File(filePath)
+        if (!file.exists()) return
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            file
+        )
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "audio/wav"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, "SleepPulse Clip • $label")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(intent, "Share Audio Clip"))
+    }
 }

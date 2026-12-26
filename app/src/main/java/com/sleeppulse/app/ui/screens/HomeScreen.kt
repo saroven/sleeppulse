@@ -49,6 +49,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
@@ -91,6 +92,7 @@ fun HomeScreen(
     onUpdateAlarmTime: (Int, Int) -> Unit,
     onUpdateWakeWindow: (Int) -> Unit,
     onUpdateTrackingMode: (TrackingMode) -> Unit,
+    onToggleRecordClips: (Boolean) -> Unit,
     onToggleAmbient: (AmbientSound) -> Unit,
     onSetAmbientVolume: (Float) -> Unit,
     onSetAmbientFadeTimer: (Int) -> Unit,
@@ -368,6 +370,31 @@ fun HomeScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = SleepColors.TextMuted
                 )
+
+                if (settings.trackingMode != TrackingMode.ACCELEROMETER) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(SleepColors.SurfaceElevated)
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Snore & Sleep-Talk Clips", style = MaterialTheme.typography.labelLarge)
+                            Text(
+                                "Local only • auto-deleted after ${settings.clipRetentionDays}d",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = SleepColors.TextMuted
+                            )
+                        }
+                        Switch(
+                            checked = settings.recordAudioClips,
+                            onCheckedChange = onToggleRecordClips
+                        )
+                    }
+                }
             }
         }
 

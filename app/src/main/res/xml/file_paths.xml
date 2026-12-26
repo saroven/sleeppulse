@@ -3,4 +3,7 @@
     <cache-path
         name="exports"
         path="exports/" />
+    <files-path
+        name="audio_clips"
+        path="audio_clips/" />
 </paths>

@@ -18,14 +18,18 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SentimentDissatisfied
 import androidx.compose.material.icons.rounded.SentimentNeutral
 import androidx.compose.material.icons.rounded.SentimentSatisfied
 import androidx.compose.material.icons.rounded.SentimentVeryDissatisfied
 import androidx.compose.material.icons.rounded.SentimentVerySatisfied
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -34,12 +38,14 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,10 +57,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.sleeppulse.app.data.local.AudioClipEntity
 import com.sleeppulse.app.data.local.SleepEpochEntity
 import com.sleeppulse.app.data.local.SleepSessionEntity
 import com.sleeppulse.app.domain.LifestyleTags
 import com.sleeppulse.app.domain.MoodRating
+import com.sleeppulse.app.tracking.AudioEventType
+import com.sleeppulse.app.tracking.ClipPlaybackState
 import com.sleeppulse.app.ui.components.HypnogramChart
 import com.sleeppulse.app.ui.components.SleepScoreRing
 import com.sleeppulse.app.ui.theme.SleepColors
@@ -67,10 +76,19 @@ import java.util.Locale
 fun MorningSummaryScreen(
     session: SleepSessionEntity?,
     epochs: List<SleepEpochEntity>,
+    clips: List<AudioClipEntity>,
+    clipPlaybackState: ClipPlaybackState,
+    onTogglePlayClip: (AudioClipEntity) -> Unit,
+    onStopClipPlayback: () -> Unit,
+    onShareClip: (AudioClipEntity) -> Unit,
+    onDeleteClip: (AudioClipEntity) -> Unit,
     onSaveReflection: (Int?, Set<String>, String) -> Unit,
     onDeleteSession: () -> Unit,
     onBack: () -> Unit
 ) {
+    DisposableEffect(Unit) {
+        onDispose { onStopClipPlayback() }
+    }
     if (session == null) {
         Box(
             modifier = Modifier
@@ -122,7 +140,7 @@ fun MorningSummaryScreen(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.Rounded.ArrowBack, contentDescription = "Back", tint = SleepColors.TextPrimary)
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = SleepColors.TextPrimary)
                 }
                 Column {
                     Text("Sleep Summary", style = MaterialTheme.typography.titleLarge)
@@ -192,6 +210,145 @@ fun MorningSummaryScreen(
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Sleep Stages", style = MaterialTheme.typography.titleMedium)
                 HypnogramChart(epochs = epochs)
+            }
+        }
+
+        // Recorded Snore & Sleep-Talk Clips Card
+        if (clips.isNotEmpty()) {
+            var clipFilter by remember { mutableStateOf<AudioEventType?>(null) }
+            val filteredClips = remember(clips, clipFilter) {
+                if (clipFilter == null) clips else clips.filter { it.eventType == clipFilter?.name }
+            }
+
+            Card(
+                colors = CardDefaults.cardColors(containerColor = SleepColors.Surface),
+                shape = RoundedCornerShape(20.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Recorded Clips (${clips.size})", style = MaterialTheme.typography.titleMedium)
+                        Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = SleepColors.Amber, modifier = Modifier.size(18.dp))
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = clipFilter == null,
+                            onClick = { clipFilter = null },
+                            label = { Text("All") }
+                        )
+                        FilterChip(
+                            selected = clipFilter == AudioEventType.SNORE,
+                            onClick = { clipFilter = AudioEventType.SNORE },
+                            label = { Text("Snore") }
+                        )
+                        FilterChip(
+                            selected = clipFilter == AudioEventType.SLEEP_TALK,
+                            onClick = { clipFilter = AudioEventType.SLEEP_TALK },
+                            label = { Text("Sleep Talk") }
+                        )
+                    }
+
+                    if (filteredClips.isEmpty()) {
+                        Text(
+                            "No ${clipFilter?.label?.lowercase() ?: ""} clips in this night.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = SleepColors.TextMuted
+                        )
+                    } else {
+                        filteredClips.forEach { clip ->
+                            val type = AudioEventType.fromName(clip.eventType)
+                            val badgeColor = when (type) {
+                                AudioEventType.SNORE -> SleepColors.Coral
+                                AudioEventType.SLEEP_TALK -> SleepColors.Violet
+                                AudioEventType.SOUND_EVENT -> SleepColors.Amber
+                            }
+                            val isPlayingThis = clipPlaybackState.isPlaying && clipPlaybackState.clipId == clip.id
+                            val progress = if (isPlayingThis && clipPlaybackState.durationMs > 0) {
+                                (clipPlaybackState.positionMs.toFloat() / clipPlaybackState.durationMs.toFloat()).coerceIn(0f, 1f)
+                            } else 0f
+
+                            Surface(
+                                color = SleepColors.SurfaceElevated,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            IconButton(
+                                                onClick = { onTogglePlayClip(clip) },
+                                                modifier = Modifier
+                                                    .size(36.dp)
+                                                    .background(badgeColor.copy(alpha = 0.18f), RoundedCornerShape(10.dp))
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (isPlayingThis) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                                                    contentDescription = if (isPlayingThis) "Stop" else "Play",
+                                                    tint = badgeColor,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            }
+                                            Column {
+                                                Text(
+                                                    text = "${type.label} • ${timeFmt.format(Date(clip.timestampMillis))}",
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    color = badgeColor
+                                                )
+                                                Text(
+                                                    text = "${(clip.durationMillis / 1000.0).let { String.format(Locale.US, "%.1fs", it) }} • Peak ${clip.peakDb.toInt()} dB",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = SleepColors.TextSecondary
+                                                )
+                                            }
+                                        }
+                                        Row {
+                                            IconButton(onClick = { onShareClip(clip) }) {
+                                                Icon(
+                                                    Icons.Rounded.Share,
+                                                    contentDescription = "Share clip",
+                                                    tint = SleepColors.TextSecondary,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                            IconButton(onClick = { onDeleteClip(clip) }) {
+                                                Icon(
+                                                    Icons.Rounded.DeleteOutline,
+                                                    contentDescription = "Delete clip",
+                                                    tint = SleepColors.TextMuted,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (isPlayingThis) {
+                                        LinearProgressIndicator(
+                                            progress = { progress },
+                                            modifier = Modifier.fillMaxWidth().height(4.dp),
+                                            color = badgeColor,
+                                            trackColor = SleepColors.Outline
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 

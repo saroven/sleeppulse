@@ -16,11 +16,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -192,9 +192,16 @@ fun TrackingScreen(
                                     color = SleepColors.TextMuted
                                 )
                                 Text(
-                                    "Epochs: ${liveState.epochCount} • Snores: ${liveState.snoreEvents}",
+                                    "Epochs: ${liveState.epochCount} • Snores: ${liveState.snoreEvents} • Clips: ${liveState.clipsRecorded}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = SleepColors.TextMuted
+                                )
+                            }
+                            if (liveState.recordingClipsEnabled && ambientState.isPlaying) {
+                                Text(
+                                    "Clip capture paused while ambient sound is playing",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = SleepColors.Amber
                                 )
                             }
                         }
@@ -225,7 +232,7 @@ fun TrackingScreen(
                                     )
                                 }
                                 IconButton(onClick = onStopAmbient) {
-                                    Icon(Icons.Rounded.VolumeOff, contentDescription = "Stop ambient sound", tint = SleepColors.TextPrimary)
+                                    Icon(Icons.AutoMirrored.Rounded.VolumeOff, contentDescription = "Stop ambient sound", tint = SleepColors.TextPrimary)
                                 }
                             }
                         }

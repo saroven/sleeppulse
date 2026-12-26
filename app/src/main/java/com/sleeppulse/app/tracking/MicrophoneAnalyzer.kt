@@ -11,11 +11,15 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * Computes real-time audio energy (RMS dBFS) and snore heuristic entirely in memory.
- * Raw audio is never saved to disk.
+ * Computes real-time audio energy (RMS dBFS), snore heuristic, and optional short
+ * snore/sleep-talk clips in memory. Raw audio is only written to a short local WAV clip
+ * when an audio event is detected and recording is enabled.
  */
 class MicrophoneAnalyzer(
-    private val onSample: (db: Float, snoreLikelihood: Float) -> Unit
+    private val onSample: (db: Float, snoreLikelihood: Float) -> Unit,
+    private val eventDetector: AudioEventDetector? = null,
+    private val shouldRecordClips: () -> Boolean = { false },
+    private val onClipRecorded: (RecordedAudioEvent) -> Unit = {}
 ) {
     private var job: Job? = null
     private var audioRecord: AudioRecord? = null
@@ -57,6 +61,16 @@ class MicrophoneAnalyzer(
                         val db = SleepStageClassifier.computeRmsDb(buffer, read)
                         val snore = SleepStageClassifier.estimateSnoreLikelihood(buffer, read, sampleRate, db)
                         onSample(db, snore)
+
+                        val clip = eventDetector?.processFrame(
+                            pcm = buffer,
+                            count = read,
+                            nowMillis = System.currentTimeMillis(),
+                            recordingEnabled = shouldRecordClips()
+                        )
+                        if (clip != null) {
+                            onClipRecorded(clip)
+                        }
                     }
                 }
             }

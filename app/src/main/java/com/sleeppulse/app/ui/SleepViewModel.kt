@@ -8,6 +8,7 @@ import com.sleeppulse.app.SleepPulseApp
 import com.sleeppulse.app.alarm.SmartAlarmScheduler
 import com.sleeppulse.app.data.export.ExportShareHelper
 import com.sleeppulse.app.data.export.SleepDataExporter
+import com.sleeppulse.app.data.local.AudioClipEntity
 import com.sleeppulse.app.data.local.SleepEpochEntity
 import com.sleeppulse.app.data.local.SleepSessionEntity
 import com.sleeppulse.app.data.preferences.UserSettings
@@ -16,6 +17,8 @@ import com.sleeppulse.app.domain.LifestyleTags
 import com.sleeppulse.app.domain.TrackingMode
 import com.sleeppulse.app.tracking.AmbientPlaybackState
 import com.sleeppulse.app.tracking.AmbientSoundPlayer
+import com.sleeppulse.app.tracking.AudioClipPlayer
+import com.sleeppulse.app.tracking.ClipPlaybackState
 import com.sleeppulse.app.tracking.LiveTrackingState
 import com.sleeppulse.app.tracking.SleepTrackingService
 import kotlinx.coroutines.Dispatchers
@@ -51,6 +54,7 @@ class SleepViewModel(application: Application) : AndroidViewModel(application) {
 
     val liveTrackingState: StateFlow<LiveTrackingState> = SleepTrackingService.liveState
     val ambientState: StateFlow<AmbientPlaybackState> = AmbientSoundPlayer.state
+    val clipPlaybackState: StateFlow<ClipPlaybackState> = AudioClipPlayer.state
 
     private val _preSleepTags = MutableStateFlow<Set<String>>(emptySet())
     val preSleepTags: StateFlow<Set<String>> = _preSleepTags.asStateFlow()
@@ -62,6 +66,38 @@ class SleepViewModel(application: Application) : AndroidViewModel(application) {
 
     fun observeSession(sessionId: Long): Flow<SleepSessionEntity?> = repository.observeSession(sessionId)
     fun observeEpochs(sessionId: Long): Flow<List<SleepEpochEntity>> = repository.observeEpochs(sessionId)
+    fun observeClips(sessionId: Long): Flow<List<AudioClipEntity>> = repository.observeClips(sessionId)
+
+    fun togglePlayClip(clip: AudioClipEntity) {
+        AudioClipPlayer.toggle(clip.id, clip.filePath)
+    }
+
+    fun stopClipPlayback() {
+        AudioClipPlayer.stop()
+    }
+
+    fun deleteClip(clip: AudioClipEntity) = viewModelScope.launch {
+        if (AudioClipPlayer.state.value.clipId == clip.id) {
+            AudioClipPlayer.stop()
+        }
+        repository.deleteClip(clip)
+    }
+
+    fun shareClip(context: Context, clip: AudioClipEntity) {
+        ExportShareHelper.shareAudioClip(context, clip.filePath, clip.eventType)
+    }
+
+    fun updateRecordAudioClips(enabled: Boolean) = viewModelScope.launch {
+        repository.updateRecordAudioClips(enabled)
+    }
+
+    fun updateClipSensitivity(level: Int) = viewModelScope.launch {
+        repository.updateClipSensitivity(level)
+    }
+
+    fun updateClipRetentionDays(days: Int) = viewModelScope.launch {
+        repository.updateClipRetentionDays(days)
+    }
 
     fun startSleepTracking(context: Context) {
         val s = settings.value

@@ -95,6 +95,7 @@ private fun SleepPulseNavApp(
     val completedSessions by viewModel.completedSessions.collectAsStateWithLifecycle()
     val liveState by viewModel.liveTrackingState.collectAsStateWithLifecycle()
     val ambientState by viewModel.ambientState.collectAsStateWithLifecycle()
+    val clipPlaybackState by viewModel.clipPlaybackState.collectAsStateWithLifecycle()
     val preSleepTags by viewModel.preSleepTags.collectAsStateWithLifecycle()
     val pendingSession by pendingOpenSessionId.collectAsStateWithLifecycle()
 
@@ -159,6 +160,7 @@ private fun SleepPulseNavApp(
                     onUpdateAlarmTime = viewModel::updateAlarmTime,
                     onUpdateWakeWindow = viewModel::updateWakeWindow,
                     onUpdateTrackingMode = viewModel::updateTrackingMode,
+                    onToggleRecordClips = viewModel::updateRecordAudioClips,
                     onToggleAmbient = { viewModel.toggleAmbientSound(it) },
                     onSetAmbientVolume = viewModel::setAmbientVolume,
                     onSetAmbientFadeTimer = viewModel::setAmbientFadeTimer,
@@ -195,9 +197,16 @@ private fun SleepPulseNavApp(
                 val sessionId = entry.arguments?.getLong("sessionId") ?: -1L
                 val session by viewModel.observeSession(sessionId).collectAsStateWithLifecycle(initialValue = null)
                 val epochs by viewModel.observeEpochs(sessionId).collectAsStateWithLifecycle(initialValue = emptyList())
+                val clips by viewModel.observeClips(sessionId).collectAsStateWithLifecycle(initialValue = emptyList())
                 MorningSummaryScreen(
                     session = session,
                     epochs = epochs,
+                    clips = clips,
+                    clipPlaybackState = clipPlaybackState,
+                    onTogglePlayClip = viewModel::togglePlayClip,
+                    onStopClipPlayback = viewModel::stopClipPlayback,
+                    onShareClip = { viewModel.shareClip(context, it) },
+                    onDeleteClip = viewModel::deleteClip,
                     onSaveReflection = { mood, tags, notes ->
                         viewModel.saveReflection(sessionId, mood, tags, notes)
                     },
@@ -227,6 +236,9 @@ private fun SleepPulseNavApp(
                     onUpdateFadeInSeconds = viewModel::updateFadeInSeconds,
                     onUpdateVibrate = viewModel::updateVibrateOnAlarm,
                     onUpdateAlarmToneUri = viewModel::updateAlarmToneUri,
+                    onUpdateRecordAudioClips = viewModel::updateRecordAudioClips,
+                    onUpdateClipSensitivity = viewModel::updateClipSensitivity,
+                    onUpdateClipRetentionDays = viewModel::updateClipRetentionDays,
                     onShareCsv = { viewModel.shareCsv(context) },
                     onShareJson = { viewModel.shareJson(context) },
                     onClearAllData = viewModel::clearAllData

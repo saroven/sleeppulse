@@ -5,7 +5,8 @@ A privacy-first, offline-capable Android sleep tracker and smart alarm inspired 
 ## Features
 
 - **Smart Alarm:** Wakes you gently during your lightest sleep phase within a configurable wake-up window (Off / 15m / 30m / 45m) using `AlarmManager.setAlarmClock()`, gentle volume fade-in, vibration, and snooze.
-- **Contactless Tracking:** Supports **Hybrid** (Accelerometer + Microphone), **Motion-only**, or **Microphone-only** tracking via a foreground service. Raw audio is analyzed strictly in memory and never uploaded or stored to disk.
+- **Contactless Tracking:** Supports **Hybrid** (Accelerometer + Microphone), **Motion-only**, or **Microphone-only** tracking via a foreground service.
+- **Snore & Sleep-Talk Clip Recording:** Automatically captures short local WAV clips (with pre-roll audio) on loud snore or vocal events, pauses during ambient sound playback to avoid false triggers, and includes an in-app player, filter chips (**All / Snore / Sleep Talk**), sensitivity selector, sharing, and automatic retention cleanup (`7d / 14d / 30d`).
 - **Ambient Sleep-Aid Sounds:** Offline synthesized **White Noise**, **Brown Noise**, **Rain**, and **Ocean Waves** with volume control and automatic fade-out timer (`∞`, `15m`, `30m`, `45m`, `60m`).
 - **Sleep Summary & Hypnogram:** Sleep Quality Score ring (`0–100`), stage breakdown (**Deep / Light / Awake**), custom Canvas hypnogram chart, and snore event counts.
 - **Morning Mood & Lifestyle Tags:** Pre-sleep habit tagging, 5-level morning mood rating, notes, and tag-impact average score insights.

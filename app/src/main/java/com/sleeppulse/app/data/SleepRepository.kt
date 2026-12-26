@@ -1,5 +1,6 @@
 package com.sleeppulse.app.data
 
+import com.sleeppulse.app.data.local.AudioClipEntity
 import com.sleeppulse.app.data.local.SleepDao
 import com.sleeppulse.app.data.local.SleepEpochEntity
 import com.sleeppulse.app.data.local.SleepSessionEntity
@@ -9,6 +10,7 @@ import com.sleeppulse.app.domain.AmbientSound
 import com.sleeppulse.app.domain.SleepStage
 import com.sleeppulse.app.domain.TrackingMode
 import kotlinx.coroutines.flow.Flow
+import java.io.File
 import java.util.Calendar
 import kotlin.math.PI
 import kotlin.math.sin
@@ -28,6 +30,9 @@ class SleepRepository(
     fun observeEpochs(sessionId: Long): Flow<List<SleepEpochEntity>> =
         dao.observeEpochsForSession(sessionId)
 
+    fun observeClips(sessionId: Long): Flow<List<AudioClipEntity>> =
+        dao.observeClipsForSession(sessionId)
+
     suspend fun getActiveSession(): SleepSessionEntity? = dao.getActiveSession()
 
     suspend fun getSessionById(sessionId: Long): SleepSessionEntity? = dao.getSessionById(sessionId)
@@ -45,13 +50,38 @@ class SleepRepository(
 
     suspend fun addEpoch(epoch: SleepEpochEntity): Long = dao.insertEpoch(epoch)
 
+    suspend fun addAudioClip(clip: AudioClipEntity): Long = dao.insertAudioClip(clip)
+
     suspend fun updateReflection(sessionId: Long, mood: Int?, tags: String, notes: String) {
         dao.updateReflection(sessionId, mood, tags, notes)
     }
 
-    suspend fun deleteSession(sessionId: Long) = dao.deleteSession(sessionId)
+    suspend fun deleteClip(clip: AudioClipEntity) {
+        try { File(clip.filePath).delete() } catch (_: Throwable) {}
+        dao.deleteClip(clip.id)
+    }
 
-    suspend fun clearAllSessions() = dao.clearAllSessions()
+    suspend fun cleanupOldClips(retentionDays: Int) {
+        val cutoff = System.currentTimeMillis() - retentionDays.toLong() * 86_400_000L
+        dao.getClipsOlderThan(cutoff).forEach { clip ->
+            try { File(clip.filePath).delete() } catch (_: Throwable) {}
+        }
+        dao.deleteClipsOlderThan(cutoff)
+    }
+
+    suspend fun deleteSession(sessionId: Long) {
+        dao.getClipsForSession(sessionId).forEach { clip ->
+            try { File(clip.filePath).delete() } catch (_: Throwable) {}
+        }
+        dao.deleteSession(sessionId)
+    }
+
+    suspend fun clearAllSessions() {
+        dao.getAllClips().forEach { clip ->
+            try { File(clip.filePath).delete() } catch (_: Throwable) {}
+        }
+        dao.clearAllSessions()
+    }
 
     suspend fun updateAlarmTime(hour: Int, minute: Int) = settingsStore.updateAlarmTime(hour, minute)
     suspend fun updateWakeWindow(minutes: Int) = settingsStore.updateWakeWindow(minutes)
@@ -63,6 +93,9 @@ class SleepRepository(
     suspend fun updateAlarmToneUri(uri: String?) = settingsStore.updateAlarmToneUri(uri)
     suspend fun updateAmbientSettings(sound: AmbientSound, fadeMinutes: Int, volume: Float) =
         settingsStore.updateAmbientSettings(sound, fadeMinutes, volume)
+    suspend fun updateRecordAudioClips(enabled: Boolean) = settingsStore.updateRecordAudioClips(enabled)
+    suspend fun updateClipSensitivity(level: Int) = settingsStore.updateClipSensitivity(level)
+    suspend fun updateClipRetentionDays(days: Int) = settingsStore.updateClipRetentionDays(days)
 
     /**
      * Generates 7 realistic sample nights on explicit user request so charts, mood/tag insights,

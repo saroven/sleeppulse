@@ -18,10 +18,12 @@ import com.sleeppulse.app.SleepPulseApp
 import com.sleeppulse.app.alarm.AlarmReceiver
 import com.sleeppulse.app.alarm.SmartAlarmScheduler
 import com.sleeppulse.app.data.SleepRepository
+import com.sleeppulse.app.data.local.AudioClipEntity
 import com.sleeppulse.app.data.local.SleepEpochEntity
 import com.sleeppulse.app.data.local.SleepSessionEntity
 import com.sleeppulse.app.domain.SleepStage
 import com.sleeppulse.app.domain.TrackingMode
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -50,6 +52,8 @@ data class LiveTrackingState(
     val latestAudioDb: Float = -60f,
     val recentSignals: List<Float> = emptyList(),
     val snoreEvents: Int = 0,
+    val clipsRecorded: Int = 0,
+    val recordingClipsEnabled: Boolean = false,
     val epochCount: Int = 0,
     val alarmTriggered: Boolean = false,
     val micActive: Boolean = false
@@ -66,6 +70,7 @@ class SleepTrackingService : Service() {
 
     private val classifier = SleepStageClassifier()
     private val evaluator = SmartAlarmEvaluator()
+    private val eventDetector = AudioEventDetector()
 
     private val motionSamples = mutableListOf<Float>()
     private val audioDbSamples = mutableListOf<Float>()
@@ -77,6 +82,8 @@ class SleepTrackingService : Service() {
     private var wakeWindowMinutes: Int = 30
     private var trackingMode: TrackingMode = TrackingMode.HYBRID
     private var snoreEventsCount: Int = 0
+    private var clipsRecordedCount: Int = 0
+    private var recordClipsEnabled: Boolean = true
     private var deepMinutes: Int = 0
     private var lightMinutes: Int = 0
     private var awakeMinutes: Int = 0
@@ -148,6 +155,7 @@ class SleepTrackingService : Service() {
         acquireWakeLock()
 
         classifier.reset()
+        eventDetector.reset()
         synchronized(samplesLock) {
             motionSamples.clear()
             audioDbSamples.clear()
@@ -155,6 +163,7 @@ class SleepTrackingService : Service() {
         }
         stageHistory.clear()
         snoreEventsCount = 0
+        clipsRecordedCount = 0
         deepMinutes = 0
         lightMinutes = 0
         awakeMinutes = 0
@@ -165,7 +174,13 @@ class SleepTrackingService : Service() {
 
         val now = System.currentTimeMillis()
         trackingJob = serviceScope.launch {
-            goalHours = repository.settings.first().sleepGoalHours
+            val userSettings = repository.settings.first()
+            goalHours = userSettings.sleepGoalHours
+            recordClipsEnabled = userSettings.recordAudioClips
+            eventDetector.sensitivity = userSettings.clipSensitivity
+
+            // Auto-clean expired audio clips based on user retention policy
+            repository.cleanupOldClips(userSettings.clipRetentionDays)
 
             // Close any orphaned active session first
             repository.getActiveSession()?.let { orphan ->
@@ -196,13 +211,25 @@ class SleepTrackingService : Service() {
 
             var micStarted = false
             if (effectiveMode != TrackingMode.ACCELEROMETER && hasMicPermission) {
-                val mic = MicrophoneAnalyzer { db, snore ->
-                    synchronized(samplesLock) {
-                        audioDbSamples.add(db)
-                        snoreSamples.add(snore)
+                val mic = MicrophoneAnalyzer(
+                    onSample = { db, snore ->
+                        synchronized(samplesLock) {
+                            audioDbSamples.add(db)
+                            snoreSamples.add(snore)
+                        }
+                        _liveState.value = _liveState.value.copy(latestAudioDb = db)
+                    },
+                    eventDetector = eventDetector,
+                    shouldRecordClips = {
+                        // Pause event clip capture while ambient sleep sound is playing to prevent false triggers
+                        recordClipsEnabled && !AmbientSoundPlayer.state.value.isPlaying
+                    },
+                    onClipRecorded = { recorded ->
+                        serviceScope.launch(Dispatchers.IO) {
+                            saveAudioClip(recorded)
+                        }
                     }
-                    _liveState.value = _liveState.value.copy(latestAudioDb = db)
-                }
+                )
                 micStarted = mic.start(serviceScope)
                 micAnalyzer = mic
             }
@@ -215,7 +242,8 @@ class SleepTrackingService : Service() {
                 wakeWindowMinutes = windowMin,
                 trackingMode = effectiveMode,
                 currentStage = SleepStage.AWAKE,
-                micActive = micStarted
+                micActive = micStarted,
+                recordingClipsEnabled = recordClipsEnabled && micStarted
             )
 
             var secondTick = 0
@@ -310,6 +338,37 @@ class SleepTrackingService : Service() {
                 SmartAlarmScheduler.cancelAlarm(this)
                 AlarmReceiver.triggerAlarmUi(this, activeSessionId, decision.reason)
             }
+        }
+    }
+
+    private suspend fun saveAudioClip(event: RecordedAudioEvent) {
+        val sessionId = activeSessionId
+        if (sessionId <= 0L) return
+        val clipsDir = File(filesDir, "audio_clips").apply { mkdirs() }
+        val fileName = "clip_${sessionId}_${event.timestampMillis}_${event.eventType.name.lowercase()}.wav"
+        val file = File(clipsDir, fileName)
+        try {
+            WavClipWriter.writeWavFile(file, event.samples, 16_000)
+            repository.addAudioClip(
+                AudioClipEntity(
+                    sessionId = sessionId,
+                    timestampMillis = event.timestampMillis,
+                    durationMillis = event.durationMillis,
+                    eventType = event.eventType.name,
+                    peakDb = event.peakDb,
+                    filePath = file.absolutePath
+                )
+            )
+            clipsRecordedCount++
+            if (event.eventType == AudioEventType.SNORE) {
+                snoreEventsCount++
+            }
+            _liveState.value = _liveState.value.copy(
+                clipsRecorded = clipsRecordedCount,
+                snoreEvents = snoreEventsCount
+            )
+        } catch (_: Throwable) {
+            try { file.delete() } catch (_: Throwable) {}
         }
     }
 
