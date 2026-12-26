@@ -3,9 +3,13 @@ name: Android CI
 on:
   push:
     branches: [ main ]
+    tags: [ 'initial', 'initial-*' ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -29,8 +33,34 @@ jobs:
       - name: Run unit tests & build debug APK
         run: gradle testDebugUnitTest assembleDebug --no-daemon
 
+      - name: Prepare APK asset
+        run: cp app/build/outputs/apk/debug/app-debug.apk SleepPulse-${{ github.ref_name }}.apk
+
       - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: sleeppulse-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: SleepPulse-${{ github.ref_name }}.apk
+
+      - name: Publish GitHub Release APK on tag push
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" "SleepPulse-${GITHUB_REF_NAME}.apk" \
+            --prerelease \
+            --title "SleepPulse — Initial Build (0.1.0-initial)" \
+            --notes "Initial pre-v1 Android APK build of **SleepPulse**.
+
+          ### Included Features
+          - **Smart Alarm** with wake-up window (Off / 15m / 30m / 45m), exact scheduling, gentle volume fade-in, vibration, and snooze
+          - **Contactless Sleep Tracking** (Hybrid Mic + Motion, Motion-only, or Mic-only)
+          - **Snore & Sleep-Talk Audio Clip Recording** (pre-roll ring buffer, WAV clips stored locally only, in-app player with All / Snore / Sleep Talk filters, share/delete, sensitivity selector, auto-delete retention)
+          - **Ambient Sleep-Aid Sounds** (offline synthesized White Noise, Brown Noise, Rain, Ocean Waves with fade-out timer)
+          - **Morning Summary & Hypnogram** with mood rating, lifestyle tags, notes, and tag-impact insights
+          - **CSV & JSON Export** (Save to Device or Share sheet)
+
+          ### Install on Android
+          1. Download \`SleepPulse-${GITHUB_REF_NAME}.apk\` below.
+          2. Open it on your Android 8.0+ phone and allow *Install unknown apps* if prompted.
+          3. Grant **Microphone**, **Notifications**, **Exact Alarms**, and **Unrestricted Battery** in **Settings → Reliability & Permissions**."
