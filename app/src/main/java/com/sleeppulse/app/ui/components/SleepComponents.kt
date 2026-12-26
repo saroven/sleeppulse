@@ -37,7 +37,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -59,7 +61,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -84,12 +88,11 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * Interactive 24-hour circular Wake-Up Arc Dial:
- * - Rotated sweep gradient seamlessly runs indigo → sky → sunset with zero seam
- * - Subtle 24-hour tick marks and cardinal labels
- * - Real arc sweep from current time → target alarm (clamped 30°..300°)
- * - Ring-only drag hit-testing so tapping the center time never jumps the dial
- * - Clickable wake-window pill right inside the dial center
+ * 24-hour numbered circular Wake-Up Arc Dial matching the SleepPulse concept mockup:
+ * - Inner dark circular dial face with numbered 24h ring (24, 1..23) & major ticks (24, 6, 12, 18)
+ * - Seam-free glowing periwinkle-indigo → warm sunset peach arc
+ * - Moon icon badge at bedtime start (with time label) & Sun icon badge at wake end (with time label)
+ * - Clean center readout: "7:00 AM" + clickable "6:30–7:00 • 30m" pill
  */
 @Composable
 fun WakeUpArcDial(
@@ -100,22 +103,25 @@ fun WakeUpArcDial(
     onTimeChanged: (hour: Int, minute: Int) -> Unit,
     onTapCenter: () -> Unit,
     onTapWindowPill: () -> Unit,
+    sleepGoalHours: Float = 7.5f,
     modifier: Modifier = Modifier,
-    size: Dp = 280.dp
+    size: Dp = 308.dp
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
     var lastHapticMinutes by remember { mutableIntStateOf(-1) }
     var isDragging by remember { mutableStateOf(false) }
 
     val handleScale by animateFloatAsState(
-        targetValue = if (isDragging) 1.32f else 1.0f,
+        targetValue = if (isDragging) 1.24f else 1.0f,
         animationSpec = spring(stiffness = Spring.StiffnessMedium),
         label = "dial_handle_scale"
     )
 
     val timeMain = remember(targetAlarmMillis) { TimeFormatter.formatClockCompact(context, targetAlarmMillis) }
     val amPm = remember(targetAlarmMillis) { TimeFormatter.formatAmPm(context, targetAlarmMillis) }
+    val wakeShort = remember(targetAlarmMillis) { TimeFormatter.formatClockCompact(context, targetAlarmMillis) }
     val windowText = remember(targetAlarmMillis, wakeWindowMinutes) {
         if (wakeWindowMinutes > 0) {
             "${TimeFormatter.formatWindowRange(context, targetAlarmMillis, wakeWindowMinutes)} • ${wakeWindowMinutes}m"
@@ -124,36 +130,75 @@ fun WakeUpArcDial(
         }
     }
 
-    // Current time angle on 24h dial (00:00 at top = -90 deg)
-    val nowCal = remember(targetAlarmMillis / 60_000L) { Calendar.getInstance() }
-    val nowMin = nowCal.get(Calendar.HOUR_OF_DAY) * 60 + nowCal.get(Calendar.MINUTE)
-    val totalMin = (alarmHour * 60 + alarmMinute).coerceIn(0, 1439)
-    val alarmAngleDeg = (totalMin / 1440f) * 360f - 90f
+    // Bedtime derived from target alarm minus sleep goal (clamped cleanly for visual 24h arc)
+    val totalWakeMin = (alarmHour * 60 + alarmMinute).coerceIn(0, 1439)
+    val goalMin = (sleepGoalHours * 60f).roundToInt().coerceIn(240, 660)
+    val bedtimeMin = (totalWakeMin - goalMin + 1440) % 1440
+    val bedtimeCal = remember(bedtimeMin) {
+        Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, bedtimeMin / 60)
+            set(Calendar.MINUTE, bedtimeMin % 60)
+        }
+    }
+    val bedtimeLabel = remember(bedtimeMin) { TimeFormatter.formatClockCompact(context, bedtimeCal.timeInMillis) }
 
-    val minutesAhead = ((totalMin - nowMin + 1440) % 1440).let { if (it == 0) 1440 else it }
-    val sleepArcSweep = ((minutesAhead / 1440f) * 360f).coerceIn(30f, 300f)
+    // 24h clock mapping: 24/00:00 at top (-90°), clockwise
+    val alarmAngleDeg = (totalWakeMin / 1440f) * 360f - 90f
+    val sleepArcSweep = (goalMin / 1440f) * 360f
     val arcStartDeg = alarmAngleDeg - sleepArcSweep
 
     val windowSweepDeg = if (wakeWindowMinutes > 0) {
-        ((wakeWindowMinutes / 1440f) * 360f * 2.2f).coerceIn(10f, 40f)
+        ((wakeWindowMinutes / 1440f) * 360f * 2.1f).coerceIn(10f, 34f)
     } else 0f
 
-    val dialStroke = 11.dp
+    val majorLabelPaint = remember(density) {
+        android.graphics.Paint().apply {
+            isAntiAlias = true
+            textAlign = android.graphics.Paint.Align.CENTER
+            textSize = with(density) { 12.sp.toPx() }
+            color = android.graphics.Color.parseColor("#E8EEF9")
+            typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+        }
+    }
+    val minorLabelPaint = remember(density) {
+        android.graphics.Paint().apply {
+            isAntiAlias = true
+            textAlign = android.graphics.Paint.Align.CENTER
+            textSize = with(density) { 9.5.sp.toPx() }
+            color = android.graphics.Color.parseColor("#7E90B2")
+        }
+    }
+    val bedtimePaint = remember(density) {
+        android.graphics.Paint().apply {
+            isAntiAlias = true
+            textAlign = android.graphics.Paint.Align.CENTER
+            textSize = with(density) { 11.5.sp.toPx() }
+            color = android.graphics.Color.parseColor("#9BA8F8")
+            typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+        }
+    }
+    val wakePaint = remember(density) {
+        android.graphics.Paint().apply {
+            isAntiAlias = true
+            textAlign = android.graphics.Paint.Align.CENTER
+            textSize = with(density) { 11.5.sp.toPx() }
+            color = android.graphics.Color.parseColor("#FF9E64")
+            typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+        }
+    }
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .size(size)
             .pointerInput(alarmHour, alarmMinute) {
                 val center = Offset(this.size.width / 2f, this.size.height / 2f)
-                val ringRadius = minOf(this.size.width, this.size.height) / 2f - 24.dp.toPx()
+                val ringRadius = minOf(this.size.width, this.size.height) / 2f - 30.dp.toPx()
                 var dragAccepted = false
                 detectDragGestures(
                     onDragStart = { startPos ->
                         val dist = hypot(startPos.x - center.x, startPos.y - center.y)
-                        dragAccepted = dist >= ringRadius * 0.58f && dist <= ringRadius * 1.28f
-                        if (dragAccepted) {
-                            isDragging = true
-                        }
+                        dragAccepted = dist >= ringRadius * 0.62f && dist <= ringRadius * 1.32f
+                        if (dragAccepted) isDragging = true
                     },
                     onDragEnd = {
                         dragAccepted = false
@@ -182,60 +227,83 @@ fun WakeUpArcDial(
             },
         contentAlignment = Alignment.Center
     ) {
-        Canvas(modifier = Modifier.fillMaxSize().padding(14.dp)) {
-            val strokePx = dialStroke.toPx()
-            val inset = strokePx / 2f
-            val arcSize = Size(this.size.width - strokePx, this.size.height - strokePx)
-            val center = Offset(this.size.width / 2f, this.size.height / 2f)
-            val radius = arcSize.width / 2f
+        val boxPx = with(density) { minOf(maxWidth, maxHeight).toPx() }
+        val ringPadPx = with(density) { 28.dp.toPx() }
+        val strokePx = with(density) { 10.dp.toPx() }
+        val radiusPx = (boxPx - ringPadPx * 2 - strokePx) / 2f
 
-            // Ambient radial halo
+        val startRad = arcStartDeg * (PI / 180.0)
+        val endRad = alarmAngleDeg * (PI / 180.0)
+        val moonXdp = with(density) { (radiusPx * cos(startRad)).toFloat().toDp() }
+        val moonYdp = with(density) { (radiusPx * sin(startRad)).toFloat().toDp() }
+        val sunXdp = with(density) { (radiusPx * cos(endRad)).toFloat().toDp() }
+        val sunYdp = with(density) { (radiusPx * sin(endRad)).toFloat().toDp() }
+
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val center = Offset(this.size.width / 2f, this.size.height / 2f)
+            val arcSize = Size(radiusPx * 2f, radiusPx * 2f)
+            val topLeft = Offset(center.x - radiusPx, center.y - radiusPx)
+
+            // Soft radial glow behind sunset side of dial
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        SleepColors.Indigo.copy(alpha = 0.08f),
-                        SleepColors.Sunset.copy(alpha = if (isDragging) 0.12f else 0.06f),
+                        SleepColors.Indigo.copy(alpha = 0.14f),
+                        SleepColors.Sunset.copy(alpha = if (isDragging) 0.16f else 0.08f),
                         Color.Transparent
                     ),
-                    center = center,
-                    radius = radius + 34f
-                )
+                    center = Offset(
+                        center.x + (radiusPx * 0.45f * cos(endRad)).toFloat(),
+                        center.y + (radiusPx * 0.45f * sin(endRad)).toFloat()
+                    ),
+                    radius = radiusPx * 1.15f
+                ),
+                radius = radiusPx * 1.15f,
+                center = center
             )
 
-            // Full subtle track
+            // Dark circular inner dial plate (matches mockup's soft raised disc)
+            drawCircle(
+                color = Color(0xFF0E172E).copy(alpha = 0.85f),
+                radius = radiusPx - strokePx * 0.45f,
+                center = center
+            )
+
+            // Subtle base track around 24h ring
             drawArc(
-                color = Color.White.copy(alpha = 0.07f),
+                color = Color.White.copy(alpha = 0.08f),
                 startAngle = 0f,
                 sweepAngle = 360f,
                 useCenter = false,
-                topLeft = Offset(inset, inset),
+                topLeft = topLeft,
                 size = arcSize,
-                style = Stroke(width = strokePx, cap = StrokeCap.Round)
+                style = Stroke(width = strokePx + 6f, cap = StrokeCap.Round)
             )
 
-            // Subtle 24-hour clock tick marks inside the ring
-            for (hour in 0 until 24) {
-                val deg = (hour / 24f) * 360f - 90f
-                val rad = deg * (PI / 180.0)
-                val isMajor = hour % 6 == 0
-                val innerR = radius - strokePx * 1.1f - (if (isMajor) 10f else 5f)
-                val outerR = radius - strokePx * 0.9f
-                drawLine(
-                    color = Color.White.copy(alpha = if (isMajor) 0.24f else 0.09f),
-                    start = Offset(center.x + (innerR * cos(rad)).toFloat(), center.y + (innerR * sin(rad)).toFloat()),
-                    end = Offset(center.x + (outerR * cos(rad)).toFloat(), center.y + (outerR * sin(rad)).toFloat()),
-                    strokeWidth = if (isMajor) 2.5f else 1.4f,
-                    cap = StrokeCap.Round
-                )
-            }
-
-            // Seam-free rotated sweep gradient arc from now → target alarm
-            val sweepFraction = (sleepArcSweep / 360f).coerceIn(0.05f, 0.95f)
+            // Seam-free rotated sleep arc (periwinkle-indigo → soft violet → warm sunset peach)
+            val sweepFraction = (sleepArcSweep / 360f).coerceIn(0.08f, 0.90f)
             rotate(degrees = arcStartDeg, pivot = center) {
+                // Soft outer aura
                 drawArc(
                     brush = Brush.sweepGradient(
-                        0f to SleepColors.Indigo.copy(alpha = 0.55f),
-                        sweepFraction * 0.55f to SleepColors.Sky,
+                        0f to Color(0x558B9EFF),
+                        sweepFraction * 0.65f to Color(0x44A78BFA),
+                        sweepFraction to Color(0x66FF8A4C),
+                        1f to Color(0x66FF8A4C),
+                        center = center
+                    ),
+                    startAngle = 0f,
+                    sweepAngle = sleepArcSweep,
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = arcSize,
+                    style = Stroke(width = strokePx + 14f, cap = StrokeCap.Round)
+                )
+                // Crisp inner gradient arc
+                drawArc(
+                    brush = Brush.sweepGradient(
+                        0f to Color(0xFF8191F8),
+                        sweepFraction * 0.55f to Color(0xFF9EA0F5),
                         sweepFraction to SleepColors.Sunset,
                         1f to SleepColors.Sunset,
                         center = center
@@ -243,114 +311,142 @@ fun WakeUpArcDial(
                     startAngle = 0f,
                     sweepAngle = sleepArcSweep,
                     useCenter = false,
-                    topLeft = Offset(inset, inset),
+                    topLeft = topLeft,
                     size = arcSize,
                     style = Stroke(width = strokePx, cap = StrokeCap.Round)
                 )
             }
 
-            // Soft glowing smart wake-up window segment right before alarm
+            // Bright sunset smart wake-up window cap
             if (wakeWindowMinutes > 0) {
-                drawArc(
-                    color = SleepColors.Sunset.copy(alpha = 0.28f),
-                    startAngle = alarmAngleDeg - windowSweepDeg,
-                    sweepAngle = windowSweepDeg,
-                    useCenter = false,
-                    topLeft = Offset(inset, inset),
-                    size = arcSize,
-                    style = Stroke(width = strokePx + 14f, cap = StrokeCap.Round)
-                )
                 drawArc(
                     color = SleepColors.Sunset,
                     startAngle = alarmAngleDeg - windowSweepDeg,
                     sweepAngle = windowSweepDeg,
                     useCenter = false,
-                    topLeft = Offset(inset, inset),
+                    topLeft = topLeft,
                     size = arcSize,
-                    style = Stroke(width = strokePx, cap = StrokeCap.Round)
+                    style = Stroke(width = strokePx + 2f, cap = StrokeCap.Round)
                 )
             }
 
-            // Moon start indicator dot
-            val startRad = arcStartDeg * (PI / 180.0)
-            val startPt = Offset(
-                center.x + (radius * cos(startRad)).toFloat(),
-                center.y + (radius * sin(startRad)).toFloat()
-            )
-            drawCircle(color = SleepColors.Indigo.copy(alpha = 0.35f), radius = 12f, center = startPt)
-            drawCircle(color = SleepColors.Indigo, radius = 6f, center = startPt)
+            // 24-hour clock ticks and numbers inside the ring (matches mockup exactly)
+            val tickOuterR = radiusPx - strokePx - 6f
+            val numR = radiusPx - strokePx - 26f
+            drawIntoCanvas { canvas ->
+                for (hour in 0 until 24) {
+                    val deg = (hour / 24f) * 360f - 90f
+                    val r = deg * (PI / 180.0)
+                    val isMajor = hour % 6 == 0
+                    val innerR = tickOuterR - (if (isMajor) 10f else 5f)
+                    drawLine(
+                        color = Color.White.copy(alpha = if (isMajor) 0.50f else 0.16f),
+                        start = Offset(center.x + (innerR * cos(r)).toFloat(), center.y + (innerR * sin(r)).toFloat()),
+                        end = Offset(center.x + (tickOuterR * cos(r)).toFloat(), center.y + (tickOuterR * sin(r)).toFloat()),
+                        strokeWidth = if (isMajor) 2.5f else 1.2f,
+                        cap = StrokeCap.Round
+                    )
+                    val label = if (hour == 0) "24" else "$hour"
+                    val paint = if (isMajor) majorLabelPaint else minorLabelPaint
+                    val tx = center.x + (numR * cos(r)).toFloat()
+                    val ty = center.y + (numR * sin(r)).toFloat() + (paint.textSize * 0.36f)
+                    canvas.nativeCanvas.drawText(label, tx, ty, paint)
+                }
 
-            // Draggable sunset wake handle with smooth scale animation
-            val rad = alarmAngleDeg * (PI / 180.0)
-            val handleCenter = Offset(
-                center.x + (radius * cos(rad)).toFloat(),
-                center.y + (radius * sin(rad)).toFloat()
-            )
-            drawCircle(
-                color = SleepColors.Sunset.copy(alpha = if (isDragging) 0.38f else 0.26f),
-                radius = 23f * handleScale,
-                center = handleCenter
-            )
-            drawCircle(
-                color = SleepColors.Sunset,
-                radius = 12f * handleScale,
-                center = handleCenter
-            )
-            drawCircle(
-                color = Color(0xFFFFEAD9),
-                radius = 4.8f * handleScale,
-                center = handleCenter
+                // External bedtime & wake time labels right outside Moon/Sun badges
+                val outerLabelR = radiusPx + strokePx + 26f
+                val bx = center.x + (outerLabelR * cos(startRad)).toFloat()
+                val by = center.y + (outerLabelR * sin(startRad)).toFloat() + 4f
+                canvas.nativeCanvas.drawText(bedtimeLabel, bx, by, bedtimePaint)
+
+                val wx = center.x + (outerLabelR * cos(endRad)).toFloat()
+                val wy = center.y + (outerLabelR * sin(endRad)).toFloat() + 4f
+                canvas.nativeCanvas.drawText(wakeShort, wx, wy, wakePaint)
+            }
+        }
+
+        // Moon badge on bedtime start of arc
+        Box(
+            modifier = Modifier
+                .offset(x = moonXdp, y = moonYdp)
+                .size(26.dp)
+                .clip(CircleShape)
+                .background(Color(0xFF152042))
+                .border(1.5.dp, Color(0xFF91A0FF), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Bedtime,
+                contentDescription = "Bedtime",
+                tint = Color(0xFFE0E7FF),
+                modifier = Modifier.size(14.dp)
             )
         }
 
-        // Center clickable readout
+        // Sun badge on draggable wake end of arc
+        Box(
+            modifier = Modifier
+                .offset(x = sunXdp, y = sunYdp)
+                .scale(handleScale)
+                .size(28.dp)
+                .clip(CircleShape)
+                .background(Color(0xFF28191B))
+                .border(1.8.dp, SleepColors.Sunset, CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.WbSunny,
+                contentDescription = "Wake up",
+                tint = SleepColors.SunsetSoft,
+                modifier = Modifier.size(15.dp)
+            )
+        }
+
+        // Clean centered readout matching mockup ("7:00 AM" + "6:30–7:00 • 30m" pill)
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.padding(horizontal = 24.dp)
         ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
+            Row(
+                verticalAlignment = Alignment.Bottom,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(18.dp))
+                    .clip(RoundedCornerShape(16.dp))
                     .clickable { onTapCenter() }
-                    .padding(horizontal = 14.dp, vertical = 6.dp)
+                    .padding(horizontal = 10.dp, vertical = 2.dp)
             ) {
                 Text(
-                    text = "WAKE UP",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = SleepColors.SunsetSoft,
-                    letterSpacing = 1.6.sp
+                    text = timeMain,
+                    style = MaterialTheme.typography.displayLarge.copy(
+                        fontSize = 48.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = (-1.0).sp
+                    ),
+                    color = SleepColors.TextPrimary
                 )
-                Row(verticalAlignment = Alignment.Bottom) {
+                if (amPm.isNotEmpty()) {
                     Text(
-                        text = timeMain,
-                        style = MaterialTheme.typography.displayLarge.copy(fontSize = 50.sp),
-                        color = SleepColors.TextPrimary
+                        text = " $amPm",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = SleepColors.TextSecondary,
+                        modifier = Modifier.padding(bottom = 9.dp)
                     )
-                    if (amPm.isNotEmpty()) {
-                        Text(
-                            text = " $amPm",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = SleepColors.TextSecondary,
-                            modifier = Modifier.padding(bottom = 10.dp)
-                        )
-                    }
                 }
             }
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(6.dp))
             Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = SleepColors.SunsetDim,
+                shape = RoundedCornerShape(18.dp),
+                color = Color(0xFF1F2B48),
                 modifier = Modifier
-                    .clip(RoundedCornerShape(20.dp))
+                    .clip(RoundedCornerShape(18.dp))
+                    .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(18.dp))
                     .clickable { onTapWindowPill() }
             ) {
                 Text(
                     text = windowText,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = SleepColors.SunsetSoft,
-                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                    color = SleepColors.TextSecondary,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                 )
             }
         }
@@ -358,7 +454,8 @@ fun WakeUpArcDial(
 }
 
 /**
- * Primary glowing pill button with soft ambient halo and spring press scale animation.
+ * Glowing Sunset pill button — supports compact centered width (mockup Sleep screen)
+ * or full-width (Onboarding CTA), with subtle diffused orange glow and press spring scale.
  */
 @Composable
 fun GlowButton(
@@ -367,61 +464,66 @@ fun GlowButton(
     containerColor: Color = SleepColors.Sunset,
     contentColor: Color = Color(0xFF1A0D05),
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    fillWidth: Boolean = true,
+    cornerRadius: Dp = 28.dp,
+    height: Dp = 54.dp
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.965f else 1f,
+        targetValue = if (pressed) 0.96f else 1f,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "glow_btn_scale"
     )
 
     Box(
         modifier = modifier
-            .fillMaxWidth()
+            .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
             .scale(scale),
         contentAlignment = Alignment.Center
     ) {
-        // Soft ambient glow behind pill
+        // Diffused warm glow underneath
         Box(
             modifier = Modifier
-                .fillMaxWidth(0.88f)
-                .height(62.dp)
-                .offset(y = 6.dp)
+                .then(if (fillWidth) Modifier.fillMaxWidth(0.84f) else Modifier.width(156.dp))
+                .height(height + 10.dp)
+                .offset(y = 5.dp)
                 .background(
                     brush = Brush.radialGradient(
-                        colors = listOf(containerColor.copy(alpha = 0.34f), Color.Transparent)
+                        colors = listOf(containerColor.copy(alpha = 0.36f), Color.Transparent)
                     ),
-                    shape = RoundedCornerShape(32.dp)
+                    shape = RoundedCornerShape(cornerRadius + 6.dp)
                 )
         )
         Surface(
             modifier = Modifier
-                .fillMaxWidth()
-                .height(58.dp)
-                .clip(RoundedCornerShape(29.dp))
+                .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier.width(164.dp))
+                .height(height)
+                .clip(RoundedCornerShape(cornerRadius))
                 .clickable(
                     interactionSource = interactionSource,
                     indication = null,
                     onClick = onClick
                 ),
-            shape = RoundedCornerShape(29.dp),
+            shape = RoundedCornerShape(cornerRadius),
             color = containerColor
         ) {
             Row(
                 horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 20.dp)
             ) {
                 if (icon != null) {
-                    Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(22.dp))
-                    Spacer(Modifier.width(8.dp))
+                    Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(7.dp))
                 }
                 Text(
                     text = text,
                     color = contentColor,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
                 )
             }
         }
@@ -429,7 +531,7 @@ fun GlowButton(
 }
 
 /**
- * Compact translucent quick-action pill with ellipsis protection and press spring feedback.
+ * Sleek dark frosted quick-action pill matching the mockup ('Rain 30m', 'Notes', 'Hybrid').
  */
 @Composable
 fun QuickActionPill(
@@ -447,23 +549,15 @@ fun QuickActionPill(
         animationSpec = spring(stiffness = Spring.StiffnessMedium),
         label = "pill_scale"
     )
-    val bg by animateColorAsState(
-        targetValue = if (active) accent.copy(alpha = 0.16f) else SleepColors.Surface,
-        label = "pill_bg"
-    )
-    val contentColor by animateColorAsState(
-        targetValue = if (active) accent else SleepColors.TextSecondary,
-        label = "pill_fg"
-    )
     Row(
         modifier = modifier
             .scale(scale)
-            .clip(RoundedCornerShape(22.dp))
-            .background(bg)
+            .clip(RoundedCornerShape(20.dp))
+            .background(Color(0xD915203A))
             .border(
                 width = 1.dp,
-                color = if (active) accent.copy(alpha = 0.32f) else SleepColors.Outline,
-                shape = RoundedCornerShape(22.dp)
+                color = Color.White.copy(alpha = if (active) 0.14f else 0.08f),
+                shape = RoundedCornerShape(20.dp)
             )
             .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 10.dp),
@@ -473,14 +567,14 @@ fun QuickActionPill(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = contentColor,
+            tint = if (active) accent else SleepColors.TextSecondary,
             modifier = Modifier.size(15.dp)
         )
         Spacer(Modifier.width(5.dp))
         Text(
             text = label,
             style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
-            color = if (active) SleepColors.TextPrimary else SleepColors.TextSecondary,
+            color = SleepColors.TextPrimary.copy(alpha = 0.92f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -488,7 +582,7 @@ fun QuickActionPill(
 }
 
 /**
- * Accidental-tap-proof Slide to Wake Up / Slide to Dismiss bar for OLED Night Monitor and Alarm screens.
+ * Accidental-tap-proof Slide to Wake Up / Slide to Dismiss bar.
  */
 @Composable
 fun SlideToWakeBar(
@@ -578,9 +672,6 @@ fun SlideToWakeBar(
     }
 }
 
-/**
- * Calm animated breathing orb for the OLED Night Monitor screen.
- */
 @Composable
 fun BreathingPulseOrb(
     signalLevel: Float,
@@ -635,7 +726,8 @@ data class FloatingNavItem(
 )
 
 /**
- * Floating translucent pill nav bar with smooth sliding active capsule and compact micro-labels.
+ * Floating translucent pill nav bar matching the mockup:
+ * compact rounded dome capsule strictly sliding behind active tab, crisp white active icon + label.
  */
 @Composable
 fun FloatingBottomBar(
@@ -650,17 +742,17 @@ fun FloatingBottomBar(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 32.dp, vertical = 14.dp),
+            .padding(horizontal = 46.dp, vertical = 14.dp),
         contentAlignment = Alignment.Center
     ) {
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(66.dp)
-                .clip(RoundedCornerShape(33.dp))
-                .background(Color(0xE80F1A36))
-                .border(1.dp, Color.White.copy(alpha = 0.11f), RoundedCornerShape(33.dp))
-                .padding(horizontal = 6.dp, vertical = 6.dp)
+                .height(62.dp)
+                .clip(RoundedCornerShape(31.dp))
+                .background(Color(0xEB151F36))
+                .border(1.dp, Color.White.copy(alpha = 0.11f), RoundedCornerShape(31.dp))
+                .padding(horizontal = 5.dp, vertical = 5.dp)
         ) {
             val itemWidth = maxWidth / items.size.coerceAtLeast(1)
             val indicatorOffset by animateDpAsState(
@@ -669,21 +761,20 @@ fun FloatingBottomBar(
                 label = "nav_indicator_offset"
             )
 
-            // Smooth sliding capsule indicator
             Box(
                 modifier = Modifier
                     .offset(x = indicatorOffset)
                     .width(itemWidth)
                     .fillMaxHeight()
-                    .clip(RoundedCornerShape(27.dp))
-                    .background(SleepColors.SkyDim)
+                    .clip(RoundedCornerShape(26.dp))
+                    .background(Color(0xFF283556))
             )
 
             Row(modifier = Modifier.fillMaxSize()) {
                 items.forEach { item ->
                     val selected = selectedRoute == item.route
                     val tint by animateColorAsState(
-                        if (selected) SleepColors.Sky else SleepColors.TextMuted,
+                        if (selected) Color(0xFFF3F6FC) else Color(0xFF7B8CA9),
                         animationSpec = tween(220),
                         label = "nav_tint"
                     )
@@ -691,7 +782,7 @@ fun FloatingBottomBar(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .clip(RoundedCornerShape(27.dp))
+                            .clip(RoundedCornerShape(26.dp))
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null
@@ -703,9 +794,9 @@ fun FloatingBottomBar(
                             imageVector = item.icon,
                             contentDescription = item.label,
                             tint = tint,
-                            modifier = Modifier.size(22.dp)
+                            modifier = Modifier.size(21.dp)
                         )
-                        Spacer(Modifier.height(2.dp))
+                        Spacer(Modifier.height(1.dp))
                         Text(
                             text = item.label,
                             style = MaterialTheme.typography.labelSmall.copy(
@@ -728,9 +819,11 @@ fun GlassCard(
     content: @Composable () -> Unit
 ) {
     Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
-        color = SleepColors.Surface,
+        modifier = modifier
+            .fillMaxWidth()
+            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(20.dp)),
+        shape = RoundedCornerShape(20.dp),
+        color = Color(0xD9111B33),
         content = content
     )
 }

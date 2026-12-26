@@ -2,11 +2,8 @@ package com.sleeppulse.app.ui.screens
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -27,15 +24,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoGraph
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -63,6 +57,7 @@ import com.sleeppulse.app.domain.LifestyleTags
 import com.sleeppulse.app.domain.MoodRating
 import com.sleeppulse.app.tracking.SleepStatsHelper
 import com.sleeppulse.app.ui.components.GlassCard
+import com.sleeppulse.app.ui.components.MiniScoreRing
 import com.sleeppulse.app.ui.components.SleepTrendBarChart
 import com.sleeppulse.app.ui.components.TimeFormatter
 import com.sleeppulse.app.ui.components.TrendMetric
@@ -127,23 +122,8 @@ fun HistoryScreen(
         if (cap == null) sessions else sessions.take(cap)
     }
 
-    val dateFmt = remember { SimpleDateFormat("EEE, MMM d", Locale.getDefault()) }
-
-    val avgScore = remember(filtered) {
-        val scores = filtered.mapNotNull { it.sleepScore }
-        if (scores.isNotEmpty()) scores.average().toInt() else 0
-    }
-    val avgDurationMin = remember(filtered) {
-        val durs = filtered.mapNotNull { s ->
-            if (s.endTimeMillis != null && s.endTimeMillis > s.startTimeMillis) {
-                (s.endTimeMillis - s.startTimeMillis) / 60_000L
-            } else null
-        }
-        if (durs.isNotEmpty()) durs.average().toLong() else 0L
-    }
-    val consistencyMin = remember(filtered) {
-        SleepStatsHelper.calculateConsistencyMinutes(filtered)
-    }
+    val dateFmt = remember { SimpleDateFormat("EEE", Locale.getDefault()) }
+    val consistencyMin = remember(filtered) { SleepStatsHelper.calculateConsistencyMinutes(filtered) }
 
     val tagAverages = remember(filtered) {
         val map = mutableMapOf<String, MutableList<Int>>()
@@ -162,29 +142,24 @@ fun HistoryScreen(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 22.dp)
+                .padding(horizontal = 20.dp)
                 .padding(top = 18.dp, bottom = 112.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            // Minimal header with compact Export action
+            // Clean header: bold Journal + bare Export icon
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Journal", style = MaterialTheme.typography.headlineMedium)
+                Text("Journal", style = MaterialTheme.typography.headlineMedium.copy(fontSize = 28.sp))
                 if (sessions.isNotEmpty()) {
-                    IconButton(
-                        onClick = { showExportSheet = true },
-                        modifier = Modifier
-                            .size(40.dp)
-                            .background(SleepColors.Surface, CircleShape)
-                    ) {
+                    IconButton(onClick = { showExportSheet = true }) {
                         Icon(
                             imageVector = Icons.Rounded.IosShare,
                             contentDescription = "Export",
-                            tint = SleepColors.Sky,
-                            modifier = Modifier.size(19.dp)
+                            tint = SleepColors.TextSecondary,
+                            modifier = Modifier.size(21.dp)
                         )
                     }
                 }
@@ -206,10 +181,10 @@ fun HistoryScreen(
                         Box(
                             modifier = Modifier
                                 .size(64.dp)
-                                .background(SleepColors.SkyDim, CircleShape),
+                                .background(SleepColors.IndigoDim, CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Rounded.AutoGraph, contentDescription = null, tint = SleepColors.Sky, modifier = Modifier.size(30.dp))
+                            Icon(Icons.Rounded.AutoGraph, contentDescription = null, tint = Color(0xFF91A0FF), modifier = Modifier.size(30.dp))
                         }
                         Text("No nights logged yet", style = MaterialTheme.typography.titleLarge)
                         Text(
@@ -231,227 +206,157 @@ fun HistoryScreen(
                     }
                 }
             } else {
-                // Range switcher (7D | 30D | All)
+                // Slim 7D | 30D | All pill bar matching mockup
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(SleepColors.Surface)
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        .height(38.dp)
+                        .clip(RoundedCornerShape(19.dp))
+                        .background(Color(0xFF141D35))
+                        .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(19.dp))
+                        .padding(3.dp)
                 ) {
                     HistoryRange.entries.forEach { option ->
                         val selected = range == option
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(if (selected) SleepColors.SkyDim else Color.Transparent)
-                                .clickable { range = option }
-                                .padding(vertical = 8.dp),
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(if (selected) Color(0xFF2E3B5E) else Color.Transparent)
+                                .clickable { range = option },
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = option.label,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (selected) SleepColors.Sky else SleepColors.TextSecondary
+                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
+                                color = if (selected) SleepColors.TextPrimary else SleepColors.TextMuted
                             )
                         }
                     }
                 }
 
-                // Airy Trend Card with Quality | Duration toggle & Consistency badge
-                GlassCard {
-                    Column(
-                        modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
+                // Open Bar Chart (tap chart header to flip Quality / Duration)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            metric = if (metric == TrendMetric.QUALITY) TrendMetric.DURATION else TrendMetric.QUALITY
+                        }
+                ) {
+                    SleepTrendBarChart(
+                        sessions = filtered,
+                        metric = metric,
+                        consistencyMinutes = consistencyMin
+                    )
+                }
+
+                // Impact Factors cards matching mockup (rounded bordered cards w/ thin progress bar)
+                if (tagAverages.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Impact Factors", style = MaterialTheme.typography.titleMedium)
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.Top
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Column {
-                                Text(
-                                    if (metric == TrendMetric.QUALITY) "Avg Quality" else "Avg Time",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = SleepColors.TextMuted
-                                )
-                                AnimatedContent(
-                                    targetState = metric to (avgScore to avgDurationMin),
-                                    transitionSpec = { fadeIn() togetherWith fadeOut() },
-                                    label = "avg_metric"
-                                ) { (m, vals) ->
-                                    Text(
-                                        text = if (m == TrendMetric.QUALITY) "${vals.first}%" else TimeFormatter.formatDuration(vals.second),
-                                        style = MaterialTheme.typography.displaySmall,
-                                        color = if (m == TrendMetric.QUALITY) SleepColors.Sky else SleepColors.SunsetSoft
-                                    )
-                                }
-                            }
-                            Column(
-                                horizontalAlignment = Alignment.End,
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                // Quality / Duration mini toggle
-                                Row(
+                            tagAverages.forEach { (tag, score) ->
+                                val isPositive = score >= 75
+                                val accent = if (isPositive) Color(0xFF8B9EFF) else SleepColors.Sunset
+                                Surface(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(SleepColors.SurfaceElevated)
-                                        .padding(3.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                        .width(108.dp)
+                                        .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp)),
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = Color(0xD9111B33)
                                 ) {
-                                    listOf(TrendMetric.QUALITY to "Quality", TrendMetric.DURATION to "Time").forEach { (m, lbl) ->
-                                        val sel = metric == m
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            tag,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = SleepColors.TextSecondary,
+                                            maxLines = 1
+                                        )
+                                        Text(
+                                            "$score%",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = accent
+                                        )
                                         Box(
                                             modifier = Modifier
-                                                .clip(RoundedCornerShape(11.dp))
-                                                .background(if (sel) SleepColors.SurfaceSolid else Color.Transparent)
-                                                .clickable { metric = m }
-                                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                                                .fillMaxWidth()
+                                                .height(4.dp)
+                                                .clip(RoundedCornerShape(2.dp))
+                                                .background(Color.White.copy(alpha = 0.08f))
                                         ) {
-                                            Text(
-                                                lbl,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = if (sel) SleepColors.TextPrimary else SleepColors.TextMuted
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth((score / 100f).coerceIn(0.08f, 1f))
+                                                    .height(4.dp)
+                                                    .background(accent, RoundedCornerShape(2.dp))
                                             )
                                         }
                                     }
                                 }
-                                if (consistencyMin != null) {
-                                    Surface(
-                                        color = SleepColors.IndigoDim,
-                                        shape = RoundedCornerShape(12.dp)
-                                    ) {
-                                        Text(
-                                            text = "±${consistencyMin}m consistency",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                            color = SleepColors.Indigo,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        SleepTrendBarChart(sessions = filtered, metric = metric)
-                    }
-                }
-
-                // Compact horizontal Tag Impact strip
-                if (tagAverages.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        tagAverages.forEach { (tag, score) ->
-                            val tint = when {
-                                score >= 78 -> SleepColors.Sky
-                                score >= 60 -> SleepColors.SunsetSoft
-                                else -> SleepColors.Rose
-                            }
-                            Surface(
-                                color = SleepColors.Surface,
-                                shape = RoundedCornerShape(20.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(tag, style = MaterialTheme.typography.labelLarge, color = SleepColors.TextPrimary)
-                                    Text("$score%", style = MaterialTheme.typography.labelSmall, color = tint)
-                                }
                             }
                         }
                     }
                 }
 
-                // Slim borderless Nights list
-                Text("Recent Nights", style = MaterialTheme.typography.titleMedium, color = SleepColors.TextSecondary)
-                GlassCard {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        filtered.forEachIndexed { idx, session ->
-                            val durMin = if (session.endTimeMillis != null) {
-                                maxOf(0L, (session.endTimeMillis - session.startTimeMillis) / 60_000L)
-                            } else 0L
-                            val score = session.sleepScore ?: 0
-                            val scoreColor = when {
-                                score >= 78 -> SleepColors.Sky
-                                score >= 58 -> SleepColors.Sunset
-                                else -> SleepColors.Rose
-                            }
-                            val moodLabel = MoodRating.fromValue(session.moodRating)?.label
-                            val clipCount = clipCountsBySession[session.id] ?: 0
+                // Recent Nights — individual separated bordered cards with mini circular ring
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Recent Nights", style = MaterialTheme.typography.titleMedium)
+                    filtered.forEachIndexed { idx, session ->
+                        val durMin = if (session.endTimeMillis != null) {
+                            maxOf(0L, (session.endTimeMillis - session.startTimeMillis) / 60_000L)
+                        } else 0L
+                        val score = session.sleepScore ?: 0
+                        val dayLabel = if (idx == 0) "Last Night" else dateFmt.format(Date(session.startTimeMillis))
+                        val moodLabel = MoodRating.fromValue(session.moodRating)?.label
+                        val clipCount = clipCountsBySession[session.id] ?: 0
+                        val sub = buildList {
+                            add(TimeFormatter.formatDuration(durMin))
+                            if (moodLabel != null) add(moodLabel)
+                            if (clipCount > 0) add("$clipCount clip${if (clipCount > 1) "s" else ""}")
+                        }.joinToString(" • ")
 
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
+                                .clickable { onOpenSession(session.id) },
+                            shape = RoundedCornerShape(16.dp),
+                            color = Color(0xD9111B33)
+                        ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { onOpenSession(session.id) }
                                     .padding(horizontal = 16.dp, vertical = 14.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(3.dp),
                                     modifier = Modifier.weight(1f)
                                 ) {
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier
-                                            .size(44.dp)
-                                            .background(scoreColor.copy(alpha = 0.14f), CircleShape)
-                                    ) {
-                                        Text(
-                                            "$score",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.Bold,
-                                            color = scoreColor
-                                        )
-                                    }
-                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text(
-                                            dateFmt.format(Date(session.startTimeMillis)),
-                                            style = MaterialTheme.typography.titleMedium
-                                        )
-                                        val sub = buildList {
-                                            add(TimeFormatter.formatDuration(durMin))
-                                            if (moodLabel != null) add(moodLabel)
-                                        }.joinToString(" • ")
-                                        Text(
-                                            sub,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = SleepColors.TextMuted
-                                        )
-                                    }
+                                    Text(
+                                        "$dayLabel • $score%",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = SleepColors.TextPrimary
+                                    )
+                                    Text(
+                                        sub,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = SleepColors.TextMuted
+                                    )
                                 }
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    if (clipCount > 0) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .background(SleepColors.IndigoDim)
-                                                .padding(horizontal = 7.dp, vertical = 3.dp)
-                                        ) {
-                                            Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = SleepColors.Indigo, modifier = Modifier.size(12.dp))
-                                            Text("$clipCount", style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = SleepColors.Indigo)
-                                        }
-                                    }
-                                    Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = SleepColors.TextMuted)
-                                }
-                            }
-                            if (idx < filtered.lastIndex) {
-                                HorizontalDivider(
-                                    color = SleepColors.Outline,
-                                    modifier = Modifier.padding(start = 74.dp)
-                                )
+                                MiniScoreRing(score = score)
                             }
                         }
                     }

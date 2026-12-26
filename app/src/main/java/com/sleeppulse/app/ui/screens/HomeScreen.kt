@@ -135,93 +135,80 @@ fun HomeScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
-                .padding(horizontal = 24.dp)
-                .padding(top = 18.dp, bottom = 108.dp),
+                .padding(horizontal = 20.dp)
+                .padding(top = 22.dp, bottom = 108.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // Minimal Header
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text(
-                        text = if (isTracking) "Sleep Active" else "Tonight",
-                        style = MaterialTheme.typography.headlineMedium
+            // Centered Header matching mockup: 🌙 Tonight
+            Box(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.align(Alignment.Center),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Bedtime,
+                        contentDescription = null,
+                        tint = Color(0xFF91A0FF),
+                        modifier = Modifier.size(18.dp)
                     )
                     Text(
-                        text = if (isTracking) "Monitoring in background" else durationUntilText,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (isTracking) SleepColors.Sky else SleepColors.TextSecondary
+                        text = if (isTracking) "Sleep Active" else "Tonight",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = SleepColors.TextPrimary
                     )
                 }
                 if (lastSession != null) {
                     Surface(
-                        shape = RoundedCornerShape(20.dp),
+                        shape = RoundedCornerShape(16.dp),
                         color = SleepColors.Surface,
                         modifier = Modifier
-                            .border(1.dp, SleepColors.Outline, RoundedCornerShape(20.dp))
+                            .align(Alignment.CenterEnd)
+                            .border(1.dp, SleepColors.Outline, RoundedCornerShape(16.dp))
                             .clickable { onOpenSession(lastSession.id) }
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .background(SleepColors.Sky, CircleShape)
-                            )
-                            Text(
-                                text = "Last ${lastSession.sleepScore ?: 0}%",
-                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
-                                color = SleepColors.TextPrimary
-                            )
-                        }
+                        Text(
+                            text = "${lastSession.sleepScore ?: 0}%",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = SleepColors.TextSecondary,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
                     }
                 }
             }
 
-            // Hero Circular Wake-Up Arc Dial
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                WakeUpArcDial(
-                    alarmHour = settings.alarmHour,
-                    alarmMinute = settings.alarmMinute,
-                    wakeWindowMinutes = settings.wakeWindowMinutes,
-                    targetAlarmMillis = nextAlarmMs,
-                    onTimeChanged = onUpdateAlarmTime,
-                    onTapCenter = { showTimePicker = true },
-                    onTapWindowPill = { activeSheet = HomeSheet.MODE },
-                    size = 282.dp
-                )
-                Text(
-                    text = "Drag ring or tap time to adjust",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = SleepColors.TextMuted
-                )
-            }
+            // Hero 24-Hour Numbered Wake-Up Dial
+            WakeUpArcDial(
+                alarmHour = settings.alarmHour,
+                alarmMinute = settings.alarmMinute,
+                wakeWindowMinutes = settings.wakeWindowMinutes,
+                targetAlarmMillis = nextAlarmMs,
+                sleepGoalHours = settings.sleepGoalHours,
+                onTimeChanged = onUpdateAlarmTime,
+                onTapCenter = { showTimePicker = true },
+                onTapWindowPill = { activeSheet = HomeSheet.MODE },
+                size = 316.dp
+            )
 
-            // Bottom Controls Cluster: 3 Pills + Glowing Start Button
+            // Bottom Controls Cluster: 3 sleek frosted pills + compact centered Start Sleep pill
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(22.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     QuickActionPill(
                         icon = Icons.Rounded.GraphicEq,
                         label = soundLabel,
                         active = ambientState.isPlaying || settings.defaultAmbientSound != AmbientSound.OFF,
-                        accent = SleepColors.Indigo,
+                        accent = Color(0xFF9EB0CF),
                         onClick = { activeSheet = HomeSheet.SOUND },
                         modifier = Modifier.weight(1f)
                     )
@@ -229,7 +216,7 @@ fun HomeScreen(
                         icon = Icons.Rounded.EditNote,
                         label = notesLabel,
                         active = preSleepTags.isNotEmpty(),
-                        accent = SleepColors.SunsetSoft,
+                        accent = Color(0xFF9EB0CF),
                         onClick = { activeSheet = HomeSheet.NOTES },
                         modifier = Modifier.weight(1f)
                     )
@@ -237,19 +224,22 @@ fun HomeScreen(
                         icon = when (settings.trackingMode) {
                             TrackingMode.ACCELEROMETER -> Icons.Rounded.Sensors
                             TrackingMode.MICROPHONE -> Icons.Rounded.Mic
-                            TrackingMode.HYBRID -> Icons.Rounded.Bedtime
+                            TrackingMode.HYBRID -> Icons.Rounded.Waves
                         },
                         label = modeLabel,
                         active = true,
-                        accent = SleepColors.Sky,
+                        accent = Color(0xFF9EB0CF),
                         onClick = { activeSheet = HomeSheet.MODE },
                         modifier = Modifier.weight(1f)
                     )
                 }
 
                 GlowButton(
-                    text = if (isTracking) "Open Sleep Monitor" else "Start Sleep",
-                    icon = if (isTracking) Icons.Rounded.Bedtime else Icons.Rounded.PlayArrow,
+                    text = if (isTracking) "Open Monitor" else "Start Sleep",
+                    icon = null,
+                    fillWidth = false,
+                    height = 52.dp,
+                    cornerRadius = 26.dp,
                     containerColor = if (isTracking) SleepColors.Sky else SleepColors.Sunset,
                     contentColor = Color(0xFF1A0D05),
                     onClick = {

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -158,9 +159,9 @@ fun MorningSummaryScreen(
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = SleepColors.TextPrimary)
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Sleep Summary", style = MaterialTheme.typography.titleLarge)
+                    Text("Morning Summary", style = MaterialTheme.typography.titleLarge)
                     Text(
-                        "${dateFmt.format(Date(session.startTimeMillis))} • ${TimeFormatter.formatClock(context, session.startTimeMillis)} – ${session.endTimeMillis?.let { TimeFormatter.formatClock(context, it) } ?: "Now"}",
+                        "${dateFmt.format(Date(session.startTimeMillis))}, ${session.endTimeMillis?.let { TimeFormatter.formatClock(context, it) } ?: "Now"}",
                         style = MaterialTheme.typography.labelSmall,
                         color = SleepColors.TextMuted
                     )
@@ -173,70 +174,68 @@ fun MorningSummaryScreen(
                 }
             }
 
-            // Hero Animated Sleep Score Ring
-            Column(
+            // Hero Full-Circle Sleep Score Ring
+            Box(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                contentAlignment = Alignment.Center
             ) {
-                SleepScoreRing(score = session.sleepScore ?: 0, size = 192.dp)
-                if (session.wakeReason.isNotBlank()) {
-                    Surface(
-                        color = SleepColors.SkyDim,
-                        shape = RoundedCornerShape(16.dp)
-                    ) {
-                        Text(
-                            text = session.wakeReason,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = SleepColors.Sky,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
-                        )
-                    }
-                }
+                SleepScoreRing(score = session.sleepScore ?: 0, size = 186.dp)
             }
 
-            // Interactive Scrubbable Hypnogram with Wake Band & Clip Pins
+            // Open Hypnogram & Stage Proportion Bar (no card wrapper, matches mockup)
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                HypnogramChart(
+                    epochs = epochs,
+                    clips = clips,
+                    wakeWindowMinutes = session.wakeWindowMinutes,
+                    onSelectClip = { onTogglePlayClip(it) }
+                )
+                StageProportionBar(
+                    deepMinutes = session.deepSleepMinutes,
+                    lightMinutes = session.lightSleepMinutes,
+                    awakeMinutes = session.awakeMinutes
+                )
+            }
+
+            // Single bordered 3-column stats card with vertical dividers (matches mockup)
+            val asleepMin = asleepMinutes.takeIf { it > 0 } ?: totalMinutes
+            val debtMin = asleepMin - 480L
+            val debtText = if (debtMin >= 0) "+${debtMin}m" else "${debtMin}m"
             GlassCard {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 14.dp, horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    HypnogramChart(
-                        epochs = epochs,
-                        clips = clips,
-                        wakeWindowMinutes = session.wakeWindowMinutes,
-                        onSelectClip = { onTogglePlayClip(it) }
+                    SummaryStat(
+                        label = "Sleep Duration",
+                        value = TimeFormatter.formatDuration(asleepMin),
+                        modifier = Modifier.weight(1f)
                     )
-                    StageProportionBar(
-                        deepMinutes = session.deepSleepMinutes,
-                        lightMinutes = session.lightSleepMinutes,
-                        awakeMinutes = session.awakeMinutes
+                    Box(
+                        modifier = Modifier
+                            .width(1.dp)
+                            .height(34.dp)
+                            .background(Color.White.copy(alpha = 0.08f))
+                    )
+                    SummaryStat(
+                        label = "vs 8h Goal",
+                        value = debtText,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .width(1.dp)
+                            .height(34.dp)
+                            .background(Color.White.copy(alpha = 0.08f))
+                    )
+                    SummaryStat(
+                        label = if (clips.isNotEmpty()) "Sounds" else "Deep Sleep",
+                        value = if (clips.isNotEmpty()) "${clips.size} Clips" else TimeFormatter.formatDuration(session.deepSleepMinutes.toLong()),
+                        modifier = Modifier.weight(1f)
                     )
                 }
-            }
-
-            // Clean 3-column borderless stats row
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                SummaryStat(
-                    value = TimeFormatter.formatDuration(asleepMinutes.takeIf { it > 0 } ?: totalMinutes),
-                    label = "Time asleep",
-                    modifier = Modifier.weight(1f)
-                )
-                SummaryStat(
-                    value = TimeFormatter.formatDuration(session.deepSleepMinutes.toLong()),
-                    label = "Deep sleep",
-                    modifier = Modifier.weight(1f)
-                )
-                SummaryStat(
-                    value = if (clips.isNotEmpty()) "${clips.size} Clip${if (clips.size > 1) "s" else ""}" else "${session.snoreEventsCount}",
-                    label = if (clips.isNotEmpty()) "Sounds" else "Snores",
-                    modifier = Modifier.weight(1f)
-                )
             }
 
             // Compact Recorded Audio Clips section
@@ -544,20 +543,22 @@ private fun SummaryStat(
     modifier: Modifier = Modifier
 ) {
     Column(
-        modifier = modifier,
-        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier.padding(horizontal = 8.dp),
+        horizontalAlignment = Alignment.Start,
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         Text(
-            text = value,
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.SemiBold,
-            color = SleepColors.TextPrimary
-        )
-        Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = SleepColors.TextMuted
+            color = SleepColors.TextMuted,
+            maxLines = 1
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = SleepColors.TextPrimary,
+            maxLines = 1
         )
     }
 }

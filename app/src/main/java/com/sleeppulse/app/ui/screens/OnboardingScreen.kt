@@ -30,15 +30,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
@@ -46,7 +39,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -71,18 +63,18 @@ private data class OnboardingPageData(
 
 private val PAGES = listOf(
     OnboardingPageData(
-        title = "Track Without\nWearables",
-        subtitle = "Rest your phone nearby. SleepPulse monitors sleep cycles using gentle sound and motion analysis.",
+        title = "Wake Up in\nLight Sleep",
+        subtitle = "Smart alarm wakes you gently during your lightest sleep phase within your set window.",
         kind = 0
     ),
     OnboardingPageData(
-        title = "Wake Up in\nLight Sleep",
-        subtitle = "Our smart alarm wakes you gently during your lightest phase inside your chosen wake-up window.",
+        title = "Track Without\nWearables",
+        subtitle = "Rest your phone nearby. SleepPulse tracks cycles and captures optional snore or sleep-talk clips.",
         kind = 1
     ),
     OnboardingPageData(
         title = "Private &\n100% Offline",
-        subtitle = "Your sleep history, moods, and optional snore clips stay strictly on your phone—never uploaded.",
+        subtitle = "Your sleep history, moods, and audio clips stay strictly on your device—never uploaded.",
         kind = 2
     )
 )
@@ -100,31 +92,19 @@ fun OnboardingScreen(
         onFinished()
     }
 
-    TwilightBackdrop(showHorizonGlow = true) {
+    TwilightBackdrop(showHorizonGlow = false) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 28.dp, vertical = 18.dp),
+                .padding(horizontal = 24.dp, vertical = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // Top bar with subtle Skip button
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End
-            ) {
-                if (pagerState.currentPage < PAGES.lastIndex) {
-                    TextButton(onClick = onFinished) {
-                        Text("Skip", color = SleepColors.TextSecondary)
-                    }
-                } else {
-                    Spacer(Modifier.height(48.dp))
-                }
-            }
+            Spacer(Modifier.height(12.dp))
 
-            // Swipeable illustrated pages with smooth parallax/scale
+            // Full-bleed atmospheric moon-over-waves artwork + crisp typography
             HorizontalPager(
                 state = pagerState,
                 modifier = Modifier
@@ -140,22 +120,22 @@ fun OnboardingScreen(
                         .fillMaxSize()
                         .graphicsLayer {
                             alpha = 1f - absOffset * 0.55f
-                            val scale = 1f - absOffset * 0.08f
+                            val scale = 1f - absOffset * 0.06f
                             scaleX = scale
                             scaleY = scale
-                            translationX = pageOffset * 40f
+                            translationX = pageOffset * 36f
                         },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
-                    OnboardingIllustration(kind = data.kind)
-                    Spacer(Modifier.height(40.dp))
+                    MoonOverWavesArtwork(kind = data.kind)
+                    Spacer(Modifier.height(28.dp))
                     Text(
                         text = data.title,
                         style = MaterialTheme.typography.displaySmall.copy(
-                            fontSize = 34.sp,
-                            lineHeight = 40.sp,
-                            fontWeight = FontWeight.SemiBold
+                            fontSize = 32.sp,
+                            lineHeight = 38.sp,
+                            fontWeight = FontWeight.Bold
                         ),
                         textAlign = TextAlign.Center,
                         color = SleepColors.TextPrimary
@@ -163,37 +143,24 @@ fun OnboardingScreen(
                     Spacer(Modifier.height(14.dp))
                     Text(
                         text = data.subtitle,
-                        style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 23.sp),
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontSize = 14.sp,
+                            lineHeight = 21.sp
+                        ),
                         textAlign = TextAlign.Center,
                         color = SleepColors.TextSecondary,
-                        modifier = Modifier.padding(horizontal = 8.dp)
+                        modifier = Modifier.padding(horizontal = 12.dp)
                     )
-                    if (pageIndex == 2) {
-                        Spacer(Modifier.height(20.dp))
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = SleepColors.Surface
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(Icons.Rounded.Mic, contentDescription = null, tint = SleepColors.Sky, modifier = Modifier.size(16.dp))
-                                Text("Mic & Notification permissions requested next", style = MaterialTheme.typography.labelSmall, color = SleepColors.TextSecondary)
-                            }
-                        }
-                    }
                 }
             }
 
-            // Animated expanding dot indicators + CTA button
+            // Minimal pagination dots + full-width rounded orange button (matches mockup)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 12.dp),
+                    .padding(bottom = 10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(26.dp)
+                verticalArrangement = Arrangement.spacedBy(24.dp)
             ) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -201,19 +168,18 @@ fun OnboardingScreen(
                 ) {
                     repeat(PAGES.size) { i ->
                         val active = pagerState.currentPage == i
-                        val dotWidth by animateDpAsState(
-                            targetValue = if (active) 24.dp else 7.dp,
-                            animationSpec = spring(dampingRatio = 0.72f),
-                            label = "dot_w"
+                        val dotSize by animateDpAsState(
+                            targetValue = if (active) 7.dp else 6.dp,
+                            animationSpec = spring(dampingRatio = 0.7f),
+                            label = "dot_s"
                         )
                         val dotColor by animateColorAsState(
-                            targetValue = if (active) SleepColors.Sunset else Color.White.copy(alpha = 0.22f),
+                            targetValue = if (active) SleepColors.TextPrimary else Color.White.copy(alpha = 0.25f),
                             label = "dot_c"
                         )
                         Box(
                             modifier = Modifier
-                                .height(7.dp)
-                                .size(width = dotWidth, height = 7.dp)
+                                .size(dotSize)
                                 .clip(CircleShape)
                                 .background(dotColor)
                         )
@@ -222,6 +188,9 @@ fun OnboardingScreen(
 
                 GlowButton(
                     text = if (pagerState.currentPage < PAGES.lastIndex) "Continue" else "Get Started",
+                    fillWidth = true,
+                    cornerRadius = 14.dp,
+                    height = 54.dp,
                     onClick = {
                         if (pagerState.currentPage < PAGES.lastIndex) {
                             scope.launch {
@@ -244,106 +213,165 @@ fun OnboardingScreen(
     }
 }
 
+/**
+ * Atmospheric crescent moon rising behind layered glowing silk waves with 4-point sparkles,
+ * faithfully matching Screen 4 of the target UI mockup.
+ */
 @Composable
-private fun OnboardingIllustration(kind: Int) {
-    val transition = rememberInfiniteTransition(label = "onboard_float")
-    val floatAnim by transition.animateFloat(
-        initialValue = -6f,
-        targetValue = 6f,
-        animationSpec = infiniteRepeatable(tween(3400, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "float"
+private fun MoonOverWavesArtwork(kind: Int) {
+    val transition = rememberInfiniteTransition(label = "moon_float")
+    val drift by transition.animateFloat(
+        initialValue = -5f,
+        targetValue = 5f,
+        animationSpec = infiniteRepeatable(tween(4200, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "drift"
     )
 
-    Box(modifier = Modifier.size(220.dp), contentAlignment = Alignment.Center) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-            val center = Offset(w / 2f, h * 0.44f + floatAnim)
+    Canvas(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(270.dp)
+    ) {
+        val w = size.width
+        val h = size.height
+        val moonCenter = Offset(w * 0.50f, h * 0.42f + drift)
 
-            // Soft backdrop aura
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        when (kind) {
-                            1 -> SleepColors.Sunset.copy(alpha = 0.22f)
-                            2 -> SleepColors.Sky.copy(alpha = 0.22f)
-                            else -> SleepColors.Indigo.copy(alpha = 0.24f)
-                        },
-                        Color.Transparent
-                    ),
-                    center = center,
-                    radius = w * 0.52f
+        // Radiant warm-to-indigo sky aura behind moon
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    Color(0x66FFB77A),
+                    Color(0x3891A0FF),
+                    Color(0x183B4580),
+                    Color.Transparent
                 ),
-                radius = w * 0.52f,
-                center = center
-            )
+                center = moonCenter,
+                radius = w * 0.48f
+            ),
+            radius = w * 0.48f,
+            center = moonCenter
+        )
 
-            when (kind) {
-                0 -> {
-                    // Crescent moon + gentle wave horizon
-                    drawCircle(color = SleepColors.SunsetSoft, radius = 44f, center = center)
-                    drawCircle(color = SleepColors.BackgroundTop, radius = 38f, center = Offset(center.x + 18f, center.y - 12f))
-                    val wave = Path().apply {
-                        moveTo(0f, h * 0.72f)
-                        cubicTo(w * 0.3f, h * 0.60f, w * 0.65f, h * 0.80f, w, h * 0.66f)
-                        lineTo(w, h)
-                        lineTo(0f, h)
-                        close()
-                    }
-                    drawPath(
-                        wave,
-                        brush = Brush.verticalGradient(listOf(SleepColors.Indigo.copy(alpha = 0.35f), Color.Transparent))
-                    )
-                }
-                1 -> {
-                    // Glowing sunrise wake-window arc
-                    drawArc(
-                        color = Color.White.copy(alpha = 0.12f),
-                        startAngle = 150f,
-                        sweepAngle = 240f,
-                        useCenter = false,
-                        topLeft = Offset(w * 0.16f, h * 0.14f + floatAnim * 0.5f),
-                        size = Size(w * 0.68f, w * 0.68f),
-                        style = Stroke(width = 14f, cap = StrokeCap.Round)
-                    )
-                    drawArc(
-                        brush = Brush.horizontalGradient(listOf(SleepColors.Indigo, SleepColors.Sky, SleepColors.Sunset)),
-                        startAngle = 150f,
-                        sweepAngle = 185f,
-                        useCenter = false,
-                        topLeft = Offset(w * 0.16f, h * 0.14f + floatAnim * 0.5f),
-                        size = Size(w * 0.68f, w * 0.68f),
-                        style = Stroke(width = 14f, cap = StrokeCap.Round)
-                    )
-                    drawCircle(color = SleepColors.Sunset, radius = 16f, center = Offset(w * 0.72f, h * 0.25f + floatAnim * 0.5f))
-                }
-                else -> {
-                    // Calm concentric privacy rings
-                    drawCircle(
-                        color = SleepColors.Sky.copy(alpha = 0.16f),
-                        radius = 86f,
-                        center = center,
-                        style = Stroke(width = 3f)
-                    )
-                    drawCircle(
-                        color = SleepColors.Sky.copy(alpha = 0.28f),
-                        radius = 60f,
-                        center = center,
-                        style = Stroke(width = 4f)
-                    )
-                    drawCircle(color = SleepColors.SkyDim, radius = 44f, center = center)
-                }
-            }
+        // Golden-cream luminous crescent moon
+        val moonR = 112f
+        val crescentPath = Path().apply {
+            addOval(androidx.compose.ui.geometry.Rect(center = moonCenter, radius = moonR))
         }
-        if (kind == 2) {
-            Icon(
-                imageVector = Icons.Rounded.Lock,
-                contentDescription = null,
-                tint = SleepColors.Sky,
-                modifier = Modifier
-                    .size(34.dp)
-                    .graphicsLayer { translationY = -12f + floatAnim }
+        val cutoutPath = Path().apply {
+            addOval(
+                androidx.compose.ui.geometry.Rect(
+                    center = Offset(moonCenter.x + moonR * 0.36f, moonCenter.y - moonR * 0.28f),
+                    radius = moonR * 0.88f
+                )
             )
         }
+        val finalMoon = Path.combine(
+            operation = androidx.compose.ui.graphics.PathOperation.Difference,
+            path1 = crescentPath,
+            path2 = cutoutPath
+        )
+        drawPath(
+            path = finalMoon,
+            brush = Brush.linearGradient(
+                colors = listOf(Color(0xFFFFF4D6), Color(0xFFFFCF93), Color(0xFFF7A876)),
+                start = Offset(moonCenter.x - moonR, moonCenter.y - moonR),
+                end = Offset(moonCenter.x + moonR, moonCenter.y + moonR)
+            )
+        )
+
+        // Crisp 4-point sparkle stars around the moon
+        fun drawSparkle(cx: Float, cy: Float, r: Float, alpha: Float) {
+            val p = Path().apply {
+                moveTo(cx, cy - r)
+                quadraticTo(cx, cy, cx + r, cy)
+                quadraticTo(cx, cy, cx, cy + r)
+                quadraticTo(cx, cy, cx - r, cy)
+                quadraticTo(cx, cy, cx, cy - r)
+                close()
+            }
+            drawPath(p, Color(0xFFFFF1D6).copy(alpha = alpha))
+        }
+        drawSparkle(w * 0.64f, h * 0.22f + drift * 0.6f, 16f, 0.90f)
+        drawSparkle(w * 0.69f, h * 0.36f - drift * 0.4f, 10f, 0.72f)
+        drawSparkle(w * 0.34f, h * 0.30f + drift * 0.3f, 8f, 0.55f)
+
+        // Layered glowing horizon mist/silk wave hills across bottom half
+        val horizonY = h * 0.60f
+        val waveBack = Path().apply {
+            moveTo(0f, horizonY + 18f)
+            cubicTo(w * 0.24f, horizonY - 46f, w * 0.58f, horizonY + 42f, w, horizonY - 12f)
+            lineTo(w, h)
+            lineTo(0f, h)
+            close()
+        }
+        drawPath(
+            waveBack,
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    Color(0xFF4D588A).copy(alpha = 0.72f),
+                    Color(0xFF222D54).copy(alpha = 0.62f),
+                    Color.Transparent
+                ),
+                startY = horizonY - 40f,
+                endY = h
+            )
+        )
+
+        val waveMid = Path().apply {
+            moveTo(0f, horizonY + 44f)
+            cubicTo(w * 0.30f, horizonY - 16f, w * 0.66f, horizonY + 62f, w, horizonY + 12f)
+            lineTo(w, h)
+            lineTo(0f, h)
+            close()
+        }
+        drawPath(
+            waveMid,
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    Color(0xFF8C7BA8).copy(alpha = 0.52f),
+                    Color(0xFF283459).copy(alpha = 0.75f),
+                    Color.Transparent
+                ),
+                startY = horizonY - 10f,
+                endY = h
+            )
+        )
+
+        val waveFront = Path().apply {
+            moveTo(0f, horizonY + 56f)
+            cubicTo(w * 0.36f, horizonY + 86f, w * 0.68f, horizonY + 2f, w, horizonY + 34f)
+            lineTo(w, h)
+            lineTo(0f, h)
+            close()
+        }
+        drawPath(
+            waveFront,
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    when (kind) {
+                        1 -> SleepColors.Sky.copy(alpha = 0.25f)
+                        2 -> SleepColors.Indigo.copy(alpha = 0.30f)
+                        else -> Color(0xFFFFC599).copy(alpha = 0.28f)
+                    },
+                    Color(0xFF0A1329).copy(alpha = 0.92f),
+                    Color.Transparent
+                ),
+                startY = horizonY,
+                endY = h
+            )
+        )
+
+        // Subtle luminous rim highlight along the wave crest
+        val rimPath = Path().apply {
+            moveTo(0f, horizonY + 56f)
+            cubicTo(w * 0.36f, horizonY + 86f, w * 0.68f, horizonY + 2f, w, horizonY + 34f)
+        }
+        drawPath(
+            rimPath,
+            brush = Brush.horizontalGradient(
+                listOf(Color.Transparent, Color(0x66FFE2BF), Color.Transparent)
+            ),
+            style = Stroke(width = 2.5f, cap = StrokeCap.Round)
+        )
     }
 }
