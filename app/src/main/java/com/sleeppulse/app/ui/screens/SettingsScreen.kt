@@ -14,6 +14,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,24 +23,22 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.DeleteForever
-import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -49,11 +48,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.sleeppulse.app.alarm.SmartAlarmScheduler
 import com.sleeppulse.app.data.preferences.UserSettings
+import com.sleeppulse.app.ui.components.GlassCard
 import com.sleeppulse.app.ui.theme.SleepColors
 import java.util.Locale
 
@@ -90,10 +91,7 @@ fun SettingsScreen(
         }
     }
 
-    val micGranted = ContextCompat.checkSelfPermission(
-        context,
-        Manifest.permission.RECORD_AUDIO
-    ) == PackageManager.PERMISSION_GRANTED
+    val micGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
     val notifGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
     } else true
@@ -114,36 +112,35 @@ fun SettingsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(SleepColors.Background)
+            .background(SleepColors.BackgroundBrush)
+            .statusBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .padding(horizontal = 22.dp)
+            .padding(top = 18.dp, bottom = 108.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         Text("Settings", style = MaterialTheme.typography.headlineMedium)
 
-        // Permissions Reliability Checklist
-        Card(
-            colors = CardDefaults.cardColors(containerColor = SleepColors.Surface),
-            shape = RoundedCornerShape(20.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Reliability & Permissions", style = MaterialTheme.typography.titleMedium)
-                PermissionRow("Microphone (sound tracking)", micGranted) {
+        SectionHeader("RELIABILITY")
+        GlassCard {
+            Column {
+                StatusRow("Microphone", micGranted) {
                     context.startActivity(
                         Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
                             data = Uri.fromParts("package", context.packageName, null)
                         }
                     )
                 }
-                PermissionRow("Notifications (tracking status)", notifGranted) {
+                RowDivider()
+                StatusRow("Notifications", notifGranted) {
                     context.startActivity(
                         Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
                             putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
                         }
                     )
                 }
-                PermissionRow("Exact Alarms", exactAlarmGranted) {
+                RowDivider()
+                StatusRow("Exact Alarms", exactAlarmGranted) {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                         context.startActivity(
                             Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
@@ -152,7 +149,8 @@ fun SettingsScreen(
                         )
                     }
                 }
-                PermissionRow("Unrestricted Battery", batteryUnrestricted) {
+                RowDivider()
+                StatusRow("Unrestricted Battery", batteryUnrestricted) {
                     try {
                         context.startActivity(
                             Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
@@ -166,219 +164,206 @@ fun SettingsScreen(
             }
         }
 
-        // Alarm preferences
-        Card(
-            colors = CardDefaults.cardColors(containerColor = SleepColors.Surface),
-            shape = RoundedCornerShape(20.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text("Alarm Preferences", style = MaterialTheme.typography.titleMedium)
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            val currentUri = settings.alarmToneUri?.let { Uri.parse(it) }
-                                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-                            val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
-                                putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
-                                putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Select Alarm Tone")
-                                putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, currentUri)
-                                putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
-                            }
-                            ringtoneLauncher.launch(intent)
-                        }
-                        .padding(vertical = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = SleepColors.Amber)
-                        Column {
-                            Text("Alarm Tone", style = MaterialTheme.typography.bodyLarge)
-                            Text(toneTitle, style = MaterialTheme.typography.bodyMedium, color = SleepColors.TextMuted)
-                        }
+        SectionHeader("ALARM")
+        GlassCard {
+            Column {
+                ValueRow("Alarm tone", toneTitle) {
+                    val currentUri = settings.alarmToneUri?.let { Uri.parse(it) }
+                        ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                    val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+                        putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
+                        putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Select Alarm Tone")
+                        putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, currentUri)
+                        putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
                     }
-                    Text("Change", style = MaterialTheme.typography.labelLarge, color = SleepColors.Amber)
+                    ringtoneLauncher.launch(intent)
                 }
-
-                Column {
-                    Text(
-                        "Gentle volume fade-in: ${settings.fadeInSeconds}s",
-                        style = MaterialTheme.typography.bodyLarge
-                    )
+                RowDivider()
+                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Text("Gentle fade-in", style = MaterialTheme.typography.bodyLarge)
+                    Spacer(Modifier.height(6.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(0, 30, 60, 120).forEach { sec ->
                             FilterChip(
                                 selected = settings.fadeInSeconds == sec,
                                 onClick = { onUpdateFadeInSeconds(sec) },
-                                label = { Text(if (sec == 0) "Off" else "${sec}s") }
+                                label = { Text(if (sec == 0) "Off" else "${sec}s") },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = SleepColors.SunsetDim,
+                                    selectedLabelColor = SleepColors.SunsetSoft
+                                )
                             )
                         }
                     }
                 }
-
-                Column {
-                    Text(
-                        "Snooze duration: ${settings.snoozeMinutes} min",
-                        style = MaterialTheme.typography.bodyLarge
-                    )
+                RowDivider()
+                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Text("Snooze length", style = MaterialTheme.typography.bodyLarge)
+                    Spacer(Modifier.height(6.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(5, 9, 10, 15).forEach { min ->
                             FilterChip(
                                 selected = settings.snoozeMinutes == min,
                                 onClick = { onUpdateSnoozeMinutes(min) },
-                                label = { Text("${min}m") }
+                                label = { Text("${min}m") },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = SleepColors.SunsetDim,
+                                    selectedLabelColor = SleepColors.SunsetSoft
+                                )
                             )
                         }
                     }
                 }
-
+                RowDivider()
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("Vibrate with alarm", style = MaterialTheme.typography.bodyLarge)
                     Switch(
                         checked = settings.vibrateOnAlarm,
-                        onCheckedChange = onUpdateVibrate
+                        onCheckedChange = onUpdateVibrate,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color(0xFF0A1329),
+                            checkedTrackColor = SleepColors.Sky
+                        )
                     )
                 }
             }
         }
 
-        // Sleep goal card
-        Card(
-            colors = CardDefaults.cardColors(containerColor = SleepColors.Surface),
-            shape = RoundedCornerShape(20.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    String.format(Locale.US, "Nightly Sleep Goal: %.1f hours", settings.sleepGoalHours),
-                    style = MaterialTheme.typography.titleMedium
-                )
+        SectionHeader("SOUND CLIPS")
+        GlassCard {
+            Column {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Record Snore & Sleep Talk", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "Stored locally only, never uploaded",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = SleepColors.TextMuted
+                        )
+                    }
+                    Switch(
+                        checked = settings.recordAudioClips,
+                        onCheckedChange = onUpdateRecordAudioClips,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color(0xFF0A1329),
+                            checkedTrackColor = SleepColors.Sky
+                        )
+                    )
+                }
+                if (settings.recordAudioClips) {
+                    RowDivider()
+                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        Text("Sensitivity", style = MaterialTheme.typography.bodyLarge)
+                        Spacer(Modifier.height(6.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(0 to "Low", 1 to "Medium", 2 to "High").forEach { (lvl, label) ->
+                                FilterChip(
+                                    selected = settings.clipSensitivity == lvl,
+                                    onClick = { onUpdateClipSensitivity(lvl) },
+                                    label = { Text(label) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = SleepColors.SkyDim,
+                                        selectedLabelColor = SleepColors.Sky
+                                    )
+                                )
+                            }
+                        }
+                    }
+                    RowDivider()
+                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        Text("Auto-delete after", style = MaterialTheme.typography.bodyLarge)
+                        Spacer(Modifier.height(6.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(7, 14, 30).forEach { days ->
+                                FilterChip(
+                                    selected = settings.clipRetentionDays == days,
+                                    onClick = { onUpdateClipRetentionDays(days) },
+                                    label = { Text("${days}d") },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = SleepColors.SkyDim,
+                                        selectedLabelColor = SleepColors.Sky
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        SectionHeader("SLEEP GOAL")
+        GlassCard {
+            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Nightly target", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        String.format(Locale.US, "%.1f hours", settings.sleepGoalHours),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = SleepColors.Sky
+                    )
+                }
                 Slider(
                     value = settings.sleepGoalHours,
                     onValueChange = { onUpdateSleepGoal((it * 2).toInt() / 2f) },
                     valueRange = 5f..11f,
                     steps = 11,
                     colors = SliderDefaults.colors(
-                        thumbColor = SleepColors.Teal,
-                        activeTrackColor = SleepColors.Teal
+                        thumbColor = SleepColors.Sky,
+                        activeTrackColor = SleepColors.Sky
                     )
                 )
             }
         }
 
-        // Snore & Sleep-Talk Audio Clips card
-        Card(
-            colors = CardDefaults.cardColors(containerColor = SleepColors.Surface),
-            shape = RoundedCornerShape(20.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SectionHeader("DATA & PRIVACY")
+        GlassCard {
+            Column {
+                ValueRow("Export CSV", "$sessionCount nights", onShareCsv)
+                RowDivider()
+                ValueRow("Export JSON", "Includes stages", onShareJson)
+                RowDivider()
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showClearDialog = true }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Snore & Sleep-Talk Clips", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            "Save short WAV clips only on loud sound events",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = SleepColors.TextMuted
-                        )
-                    }
-                    Switch(
-                        checked = settings.recordAudioClips,
-                        onCheckedChange = onUpdateRecordAudioClips
-                    )
-                }
-
-                if (settings.recordAudioClips) {
-                    Column {
-                        Text("Detection Sensitivity", style = MaterialTheme.typography.bodyLarge)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(0 to "Low", 1 to "Medium", 2 to "High").forEach { (lvl, label) ->
-                                FilterChip(
-                                    selected = settings.clipSensitivity == lvl,
-                                    onClick = { onUpdateClipSensitivity(lvl) },
-                                    label = { Text(label) }
-                                )
-                            }
-                        }
-                    }
-
-                    Column {
-                        Text("Auto-delete clips older than:", style = MaterialTheme.typography.bodyLarge)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(7, 14, 30).forEach { days ->
-                                FilterChip(
-                                    selected = settings.clipRetentionDays == days,
-                                    onClick = { onUpdateClipRetentionDays(days) },
-                                    label = { Text("${days}d") }
-                                )
-                            }
-                        }
-                    }
+                    Text("Clear all sleep data", style = MaterialTheme.typography.bodyLarge, color = SleepColors.Rose)
                 }
             }
         }
-
-        // Data & Privacy Card
-        Card(
-            colors = CardDefaults.cardColors(containerColor = SleepColors.Surface),
-            shape = RoundedCornerShape(20.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Data & Privacy", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    "100% offline. No data is ever uploaded. When clip recording is enabled, short event clips are stored strictly in private app storage and auto-deleted after ${settings.clipRetentionDays} days. $sessionCount sessions stored locally.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = SleepColors.TextMuted
-                )
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = onShareCsv, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) {
-                        Text("Export CSV")
-                    }
-                    OutlinedButton(onClick = onShareJson, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) {
-                        Text("Export JSON")
-                    }
-                }
-                OutlinedButton(
-                    onClick = { showClearDialog = true },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Icon(Icons.Rounded.DeleteForever, contentDescription = null, tint = SleepColors.Coral, modifier = Modifier.size(18.dp))
-                    Text("  Clear All Sleep Data", color = SleepColors.Coral)
-                }
-            }
-        }
-
-        Spacer(Modifier.height(16.dp))
     }
 
     if (showClearDialog) {
         AlertDialog(
             onDismissRequest = { showClearDialog = false },
-            containerColor = SleepColors.Surface,
+            containerColor = SleepColors.SurfaceSolid,
             title = { Text("Delete all sleep history?") },
-            text = { Text("This removes all saved sessions, epochs, mood ratings, and notes permanently.") },
+            text = { Text("This removes all saved nights, audio clips, moods, and notes permanently.") },
             confirmButton = {
                 TextButton(
                     onClick = {
                         onClearAllData()
                         showClearDialog = false
                     }
-                ) {
-                    Text("Delete", color = SleepColors.Coral)
-                }
+                ) { Text("Delete", color = SleepColors.Rose) }
             },
             dismissButton = {
                 TextButton(onClick = { showClearDialog = false }) {
@@ -390,32 +375,60 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun PermissionRow(
-    label: String,
-    granted: Boolean,
-    onFix: () -> Unit
-) {
+private fun SectionHeader(title: String) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.labelSmall,
+        color = SleepColors.TextMuted,
+        modifier = Modifier.padding(start = 6.dp)
+    )
+}
+
+@Composable
+private fun RowDivider() {
+    HorizontalDivider(color = SleepColors.Outline, modifier = Modifier.padding(horizontal = 16.dp))
+}
+
+@Composable
+private fun StatusRow(label: String, granted: Boolean, onFix: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(enabled = !granted) { onFix() }
-            .padding(vertical = 4.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
+        Text(label, style = MaterialTheme.typography.bodyLarge)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(
-                imageVector = if (granted) Icons.Rounded.CheckCircle else Icons.Rounded.WarningAmber,
-                contentDescription = null,
-                tint = if (granted) SleepColors.Teal else SleepColors.Amber,
-                modifier = Modifier.size(18.dp)
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .background(if (granted) SleepColors.Sky else SleepColors.Sunset, CircleShape)
             )
-            Text(label, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                text = if (granted) "Ready" else "Fix",
+                style = MaterialTheme.typography.labelLarge,
+                color = if (granted) SleepColors.Sky else SleepColors.SunsetSoft
+            )
         }
-        Text(
-            text = if (granted) "Ready" else "Grant",
-            style = MaterialTheme.typography.labelLarge,
-            color = if (granted) SleepColors.Teal else SleepColors.Amber
-        )
+    }
+}
+
+@Composable
+private fun ValueRow(label: String, value: String, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onClick() }
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyLarge)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(value, style = MaterialTheme.typography.bodyMedium, color = SleepColors.TextMuted)
+            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = SleepColors.TextMuted, modifier = Modifier.size(18.dp))
+        }
     }
 }

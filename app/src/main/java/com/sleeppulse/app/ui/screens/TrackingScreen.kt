@@ -11,24 +11,19 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
-import androidx.compose.material.icons.rounded.Alarm
-import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -39,17 +34,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sleeppulse.app.tracking.AmbientPlaybackState
 import com.sleeppulse.app.tracking.LiveTrackingState
-import com.sleeppulse.app.ui.components.LiveSignalSparkline
+import com.sleeppulse.app.ui.components.BreathingPulseOrb
+import com.sleeppulse.app.ui.components.SlideToWakeBar
+import com.sleeppulse.app.ui.components.TimeFormatter
 import com.sleeppulse.app.ui.theme.SleepColors
 import kotlinx.coroutines.delay
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 @Composable
 fun TrackingScreen(
@@ -59,57 +54,52 @@ fun TrackingScreen(
     onEndSleep: (Long) -> Unit,
     onBack: () -> Unit
 ) {
+    val context = LocalContext.current
     var ultraDim by remember { mutableStateOf(false) }
     var currentTimeText by remember { mutableStateOf("") }
-    var elapsedText by remember { mutableStateOf("0m") }
 
-    LaunchedEffect(liveState.startTimeMillis) {
-        val tf = SimpleDateFormat("HH:mm", Locale.getDefault())
+    LaunchedEffect(Unit) {
         while (true) {
-            val now = System.currentTimeMillis()
-            currentTimeText = tf.format(Date(now))
-            if (liveState.startTimeMillis > 0L) {
-                val mins = maxOf(0L, (now - liveState.startTimeMillis) / 60_000L)
-                elapsedText = if (mins >= 60) "${mins / 60}h ${mins % 60}m" else "${mins}m"
-            }
+            currentTimeText = TimeFormatter.formatClockCompact(context, System.currentTimeMillis())
             delay(1_000L)
         }
     }
 
-    val fmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
     val alarmText = if (liveState.targetAlarmMillis > 0L) {
-        val start = fmt.format(Date(liveState.targetAlarmMillis - liveState.wakeWindowMinutes * 60_000L))
-        val end = fmt.format(Date(liveState.targetAlarmMillis))
-        if (liveState.wakeWindowMinutes > 0) "$start – $end" else end
+        TimeFormatter.formatWindowRange(context, liveState.targetAlarmMillis, liveState.wakeWindowMinutes)
     } else "--:--"
+
+    val latestSignal = liveState.recentSignals.lastOrNull() ?: 0f
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(if (ultraDim) Color.Black else SleepColors.Background)
+            .background(SleepColors.NightBlack)
             .clickable(
                 indication = null,
                 interactionSource = remember { MutableInteractionSource() }
             ) { ultraDim = !ultraDim }
-            .padding(24.dp)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 24.dp, vertical = 20.dp)
     ) {
         if (ultraDim) {
-            // OLED ultra-dim bedside clock
             Column(
                 modifier = Modifier.align(Alignment.Center),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
                     text = currentTimeText,
-                    fontSize = 68.sp,
+                    fontSize = 72.sp,
                     fontWeight = FontWeight.ExtraLight,
-                    color = Color(0xFF475569)
+                    color = Color(0xFF3E4C66),
+                    style = MaterialTheme.typography.displayLarge
                 )
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(10.dp))
                 Text(
                     text = "Alarm $alarmText • Tap to brighten",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Color(0xFF334155)
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(0xFF28344B)
                 )
             }
         } else {
@@ -118,154 +108,93 @@ fun TrackingScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
-                // Top bar
+                // Minimal top bar
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(Icons.Rounded.DarkMode, contentDescription = null, tint = SleepColors.Teal, modifier = Modifier.size(18.dp))
-                        Text("Monitoring Sleep", style = MaterialTheme.typography.titleMedium, color = SleepColors.Teal)
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Minimize",
+                            tint = SleepColors.TextMuted
+                        )
                     }
                     Text(
-                        "Tap bg to dim",
+                        text = "Tap screen to dim",
                         style = MaterialTheme.typography.labelSmall,
-                        color = SleepColors.TextMuted
+                        color = Color(0xFF435370)
                     )
                 }
 
-                // Clock & live sensors
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                // Center calm bedside clock + breathing orb
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(18.dp)
+                ) {
                     Text(
                         text = currentTimeText,
-                        fontSize = 72.sp,
-                        fontWeight = FontWeight.Light,
-                        color = SleepColors.TextPrimary
+                        fontSize = 76.sp,
+                        fontWeight = FontWeight.ExtraLight,
+                        color = SleepColors.TextPrimary.copy(alpha = 0.88f),
+                        style = MaterialTheme.typography.displayLarge
                     )
-                    Spacer(Modifier.height(6.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(Icons.Rounded.Alarm, contentDescription = null, tint = SleepColors.Amber, modifier = Modifier.size(18.dp))
-                        Text("Smart alarm $alarmText", style = MaterialTheme.typography.titleMedium, color = SleepColors.Amber)
-                    }
-                    Spacer(Modifier.height(6.dp))
+
+                    BreathingPulseOrb(
+                        signalLevel = latestSignal,
+                        color = SleepColors.Sky
+                    )
+
                     Text(
-                        "Elapsed: $elapsedText • Mode: ${liveState.trackingMode.label}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = SleepColors.TextSecondary
+                        text = "Alarm $alarmText",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = SleepColors.SunsetSoft.copy(alpha = 0.9f)
                     )
-
-                    Spacer(Modifier.height(28.dp))
-
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = SleepColors.Surface),
-                        shape = RoundedCornerShape(20.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    "Live Signal",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = SleepColors.TextSecondary
-                                )
-                                Text(
-                                    "Stage: ${liveState.currentStage.name.lowercase().replaceFirstChar { it.uppercase() }}",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = SleepColors.Teal
-                                )
-                            }
-                            LiveSignalSparkline(signals = liveState.recentSignals)
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    if (liveState.micActive) "Mic: ${liveState.latestAudioDb.toInt()} dB" else "Mic: Off",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = SleepColors.TextMuted
-                                )
-                                Text(
-                                    "Epochs: ${liveState.epochCount} • Snores: ${liveState.snoreEvents} • Clips: ${liveState.clipsRecorded}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = SleepColors.TextMuted
-                                )
-                            }
-                            if (liveState.recordingClipsEnabled && ambientState.isPlaying) {
-                                Text(
-                                    "Clip capture paused while ambient sound is playing",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = SleepColors.Amber
-                                )
-                            }
-                        }
-                    }
 
                     if (ambientState.isPlaying) {
-                        Spacer(Modifier.height(14.dp))
-                        Card(
-                            colors = CardDefaults.cardColors(containerColor = SleepColors.VioletDim),
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier.fillMaxWidth()
+                        Surface(
+                            color = SleepColors.IndigoDim,
+                            shape = RoundedCornerShape(24.dp),
+                            modifier = Modifier.clickable { onStopAmbient() }
                         ) {
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = SleepColors.Violet)
-                                    val rem = ambientState.remainingSeconds
-                                    val timerText = if (rem != null) "${rem / 60}m ${rem % 60}s left" else "Playing"
-                                    Text(
-                                        "${ambientState.sound.label} • $timerText",
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = SleepColors.TextPrimary
-                                    )
-                                }
-                                IconButton(onClick = onStopAmbient) {
-                                    Icon(Icons.AutoMirrored.Rounded.VolumeOff, contentDescription = "Stop ambient sound", tint = SleepColors.TextPrimary)
-                                }
+                                Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = SleepColors.Indigo, modifier = Modifier.size(16.dp))
+                                val rem = ambientState.remainingSeconds
+                                val timerTxt = if (rem != null) " • ${rem / 60}m" else ""
+                                Text(
+                                    text = "${ambientState.sound.label}$timerTxt",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = SleepColors.TextPrimary
+                                )
+                                Icon(Icons.AutoMirrored.Rounded.VolumeOff, contentDescription = "Mute", tint = SleepColors.TextSecondary, modifier = Modifier.size(16.dp))
                             }
                         }
+                    } else if (liveState.clipsRecorded > 0) {
+                        Text(
+                            text = "${liveState.clipsRecorded} sound clip${if (liveState.clipsRecorded > 1) "s" else ""} captured",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = SleepColors.TextMuted
+                        )
                     }
                 }
 
-                // Bottom actions
+                // Bottom accidental-tap-proof Slide to Wake Up
                 Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Button(
-                        onClick = { onEndSleep(liveState.sessionId) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(56.dp),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = SleepColors.Coral,
-                            contentColor = Color(0xFF1F0A0A)
-                        )
-                    ) {
-                        Icon(Icons.Rounded.Stop, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("End Sleep & View Summary", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                    }
-                    OutlinedButton(
-                        onClick = onBack,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp)
-                    ) {
-                        Text("Keep Tracking in Background", color = SleepColors.TextSecondary)
-                    }
+                    SlideToWakeBar(
+                        label = "Slide to Wake Up",
+                        accent = SleepColors.Sky,
+                        onConfirmed = { onEndSleep(liveState.sessionId) }
+                    )
                 }
             }
         }

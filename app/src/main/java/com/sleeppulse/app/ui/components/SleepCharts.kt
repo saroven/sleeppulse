@@ -1,5 +1,8 @@
 package com.sleeppulse.app.ui.components
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,11 +12,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -22,8 +28,10 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -40,34 +48,54 @@ import java.util.Locale
 fun SleepScoreRing(
     score: Int,
     modifier: Modifier = Modifier,
-    size: Dp = 148.dp,
-    strokeWidth: Dp = 12.dp
+    size: Dp = 176.dp,
+    strokeWidth: Dp = 13.dp
 ) {
     val clamped = score.coerceIn(0, 100)
-    val accentColor = when {
-        clamped >= 80 -> SleepColors.Teal
-        clamped >= 60 -> SleepColors.Amber
-        else -> SleepColors.Coral
+    val animated = remember { Animatable(0f) }
+
+    LaunchedEffect(clamped) {
+        animated.animateTo(
+            targetValue = clamped / 100f,
+            animationSpec = tween(durationMillis = 800, easing = FastOutSlowInEasing)
+        )
+    }
+
+    val accent = when {
+        clamped >= 75 -> SleepColors.Sky
+        clamped >= 55 -> SleepColors.Sunset
+        else -> SleepColors.Rose
     }
 
     Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val stroke = strokeWidth.toPx()
+            val center = Offset(this.size.width / 2f, this.size.height / 2f)
+            // Soft outer glow
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(accent.copy(alpha = 0.14f), Color.Transparent),
+                    center = center,
+                    radius = this.size.minDimension * 0.56f
+                )
+            )
+            // Track
             drawArc(
-                color = SleepColors.SurfaceElevated,
-                startAngle = 135f,
-                sweepAngle = 270f,
+                color = Color.White.copy(alpha = 0.08f),
+                startAngle = 140f,
+                sweepAngle = 260f,
                 useCenter = false,
                 style = Stroke(width = stroke, cap = StrokeCap.Round),
                 topLeft = Offset(stroke / 2f, stroke / 2f),
                 size = Size(this.size.width - stroke, this.size.height - stroke)
             )
+            // Value arc
             drawArc(
-                brush = Brush.sweepGradient(
-                    colors = listOf(SleepColors.Violet, accentColor, SleepColors.Amber)
+                brush = Brush.linearGradient(
+                    colors = listOf(SleepColors.Indigo, accent, SleepColors.SunsetSoft)
                 ),
-                startAngle = 135f,
-                sweepAngle = 270f * (clamped / 100f),
+                startAngle = 140f,
+                sweepAngle = 260f * animated.value,
                 useCenter = false,
                 style = Stroke(width = stroke, cap = StrokeCap.Round),
                 topLeft = Offset(stroke / 2f, stroke / 2f),
@@ -75,12 +103,21 @@ fun SleepScoreRing(
             )
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                text = "$clamped",
-                fontSize = 38.sp,
-                fontWeight = FontWeight.Bold,
-                color = SleepColors.TextPrimary
-            )
+            Row(verticalAlignment = Alignment.Top) {
+                Text(
+                    text = "$clamped",
+                    fontSize = 48.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = SleepColors.TextPrimary
+                )
+                Text(
+                    text = "%",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = accent,
+                    modifier = Modifier.padding(top = 10.dp)
+                )
+            }
             Text(
                 text = "Sleep Quality",
                 style = MaterialTheme.typography.labelSmall,
@@ -103,7 +140,7 @@ fun HypnogramChart(
             contentAlignment = Alignment.Center
         ) {
             Text(
-                "No detailed stage data recorded for this session.",
+                "No detailed stage data recorded yet.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = SleepColors.TextMuted
             )
@@ -111,46 +148,47 @@ fun HypnogramChart(
         return
     }
 
-    val timeFmt = SimpleDateFormat("HH:mm", Locale.getDefault())
-    val startLabel = timeFmt.format(Date(epochs.first().timestampMillis))
-    val midLabel = timeFmt.format(Date(epochs[epochs.size / 2].timestampMillis))
-    val endLabel = timeFmt.format(Date(epochs.last().timestampMillis))
+    val context = LocalContext.current
+    val startLabel = TimeFormatter.formatClock(context, epochs.first().timestampMillis)
+    val midLabel = TimeFormatter.formatClock(context, epochs[epochs.size / 2].timestampMillis)
+    val endLabel = TimeFormatter.formatClock(context, epochs.last().timestampMillis)
 
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(170.dp),
+                .height(176.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(
                 modifier = Modifier
-                    .width(46.dp)
-                    .height(150.dp),
+                    .width(44.dp)
+                    .height(146.dp),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
-                Text("Awake", style = MaterialTheme.typography.labelSmall, color = SleepColors.Amber)
-                Text("Light", style = MaterialTheme.typography.labelSmall, color = SleepColors.Teal)
-                Text("Deep", style = MaterialTheme.typography.labelSmall, color = SleepColors.Violet)
+                Text("Awake", style = MaterialTheme.typography.labelSmall, color = SleepColors.SunsetSoft)
+                Text("Light", style = MaterialTheme.typography.labelSmall, color = SleepColors.Sky)
+                Text("Deep", style = MaterialTheme.typography.labelSmall, color = SleepColors.Indigo)
             }
             Canvas(
                 modifier = Modifier
                     .weight(1f)
-                    .height(156.dp)
+                    .height(158.dp)
             ) {
                 val w = size.width
                 val h = size.height
                 val topY = h * 0.14f
                 val midY = h * 0.50f
                 val botY = h * 0.86f
+                val dash = PathEffect.dashPathEffect(floatArrayOf(6f, 8f), 0f)
 
-                // Subtle horizontal guide lines
                 listOf(topY, midY, botY).forEach { y ->
                     drawLine(
-                        color = SleepColors.Outline.copy(alpha = 0.55f),
+                        color = Color.White.copy(alpha = 0.08f),
                         start = Offset(0f, y),
                         end = Offset(w, y),
-                        strokeWidth = 1.5f
+                        strokeWidth = 1.5f,
+                        pathEffect = dash
                     )
                 }
 
@@ -185,24 +223,25 @@ fun HypnogramChart(
                     path = fillPath,
                     brush = Brush.verticalGradient(
                         colors = listOf(
-                            SleepColors.Amber.copy(alpha = 0.25f),
-                            SleepColors.Teal.copy(alpha = 0.18f),
-                            SleepColors.Violet.copy(alpha = 0.30f)
+                            SleepColors.Sky.copy(alpha = 0.28f),
+                            SleepColors.Indigo.copy(alpha = 0.14f),
+                            Color.Transparent
                         )
                     )
                 )
                 drawPath(
                     path = linePath,
                     brush = Brush.verticalGradient(
-                        colors = listOf(SleepColors.Amber, SleepColors.Teal, SleepColors.Violet)
+                        colors = listOf(SleepColors.SunsetSoft, SleepColors.Sky, SleepColors.Indigo)
                     ),
-                    style = Stroke(width = 5f, cap = StrokeCap.Round)
+                    style = Stroke(width = 5.5f, cap = StrokeCap.Round)
                 )
 
-                // Wake marker dot at end
+                // Soft glowing wake marker dot
                 val lastX = (epochs.size - 1) * stepX
                 val lastY = stageY(epochs.last().stage)
-                drawCircle(color = SleepColors.Amber, radius = 8f, center = Offset(lastX, lastY))
+                drawCircle(color = SleepColors.Sunset.copy(alpha = 0.30f), radius = 14f, center = Offset(lastX, lastY))
+                drawCircle(color = SleepColors.Sunset, radius = 6.5f, center = Offset(lastX, lastY))
             }
         }
         Spacer(Modifier.height(4.dp))
@@ -210,7 +249,7 @@ fun HypnogramChart(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Spacer(Modifier.width(46.dp))
+            Spacer(Modifier.width(44.dp))
             Text(startLabel, style = MaterialTheme.typography.labelSmall, color = SleepColors.TextMuted)
             Spacer(Modifier.weight(1f))
             Text(midLabel, style = MaterialTheme.typography.labelSmall, color = SleepColors.TextMuted)
@@ -229,84 +268,58 @@ fun WeeklyScoreBarChart(
     if (recent.isEmpty()) return
     val dayFmt = SimpleDateFormat("EEE", Locale.getDefault())
 
-    Column(modifier = modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(126.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.Bottom
-        ) {
-            recent.forEach { session ->
-                val score = (session.sleepScore ?: 0).coerceIn(0, 100)
-                val barColor = when {
-                    score >= 80 -> SleepColors.Teal
-                    score >= 60 -> SleepColors.Amber
-                    else -> SleepColors.Coral
-                }
-                Column(
-                    modifier = Modifier.weight(1f),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Bottom
-                ) {
-                    Text(
-                        text = "$score",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = SleepColors.TextSecondary
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Canvas(
-                        modifier = Modifier
-                            .width(22.dp)
-                            .height(82.dp)
-                    ) {
-                        drawRoundRect(
-                            color = SleepColors.SurfaceElevated,
-                            cornerRadius = CornerRadius(10f, 10f),
-                            size = size
-                        )
-                        val fillH = size.height * (score / 100f)
-                        drawRoundRect(
-                            color = barColor,
-                            topLeft = Offset(0f, size.height - fillH),
-                            size = Size(size.width, fillH),
-                            cornerRadius = CornerRadius(10f, 10f)
-                        )
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = dayFmt.format(Date(session.startTimeMillis)),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = SleepColors.TextMuted
-                    )
-                }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(132.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.Bottom
+    ) {
+        recent.forEach { session ->
+            val score = (session.sleepScore ?: 0).coerceIn(0, 100)
+            val topColor = when {
+                score >= 78 -> SleepColors.Sky
+                score >= 58 -> SleepColors.Sunset
+                else -> SleepColors.Rose
             }
-        }
-    }
-}
-
-@Composable
-fun LiveSignalSparkline(
-    signals: List<Float>,
-    modifier: Modifier = Modifier
-) {
-    Canvas(modifier = modifier.fillMaxWidth().height(54.dp)) {
-        val w = size.width
-        val h = size.height
-        val bars = 36
-        val gap = 4f
-        val barWidth = ((w - gap * (bars - 1)) / bars).coerceAtLeast(3f)
-        val startIdx = maxOf(0, bars - signals.size)
-        for (i in 0 until bars) {
-            val v = if (i >= startIdx) signals[i - startIdx].coerceIn(0.05f, 1f) else 0.05f
-            val bh = h * v
-            val x = i * (barWidth + gap)
-            drawRoundRect(
-                color = if (v > 0.65f) SleepColors.Amber else SleepColors.Teal.copy(alpha = 0.78f),
-                topLeft = Offset(x, (h - bh) / 2f),
-                size = Size(barWidth, bh),
-                cornerRadius = CornerRadius(6f, 6f)
-            )
+            Column(
+                modifier = Modifier.weight(1f),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Bottom
+            ) {
+                Text(
+                    text = "$score",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = SleepColors.TextSecondary
+                )
+                Spacer(Modifier.height(5.dp))
+                Canvas(
+                    modifier = Modifier
+                        .width(20.dp)
+                        .height(84.dp)
+                ) {
+                    drawRoundRect(
+                        color = Color.White.copy(alpha = 0.06f),
+                        cornerRadius = CornerRadius(14f, 14f),
+                        size = size
+                    )
+                    val fillH = (size.height * (score / 100f)).coerceAtLeast(10f)
+                    drawRoundRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(topColor, topColor.copy(alpha = 0.40f))
+                        ),
+                        topLeft = Offset(0f, size.height - fillH),
+                        size = Size(size.width, fillH),
+                        cornerRadius = CornerRadius(14f, 14f)
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = dayFmt.format(Date(session.startTimeMillis)),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = SleepColors.TextMuted
+                )
+            }
         }
     }
 }

@@ -4,23 +4,22 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import androidx.compose.foundation.layout.padding
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoGraph
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavType
@@ -30,12 +29,13 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.sleeppulse.app.ui.SleepViewModel
+import com.sleeppulse.app.ui.components.FloatingBottomBar
+import com.sleeppulse.app.ui.components.FloatingNavItem
 import com.sleeppulse.app.ui.screens.HistoryScreen
 import com.sleeppulse.app.ui.screens.HomeScreen
 import com.sleeppulse.app.ui.screens.MorningSummaryScreen
 import com.sleeppulse.app.ui.screens.SettingsScreen
 import com.sleeppulse.app.ui.screens.TrackingScreen
-import com.sleeppulse.app.ui.theme.SleepColors
 import com.sleeppulse.app.ui.theme.SleepPulseTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -46,6 +46,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         extractSessionExtra(intent)
 
         setContent {
@@ -77,11 +78,11 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class TopTab(val route: String, val label: String, val icon: ImageVector) {
-    SLEEP("home", "Sleep", Icons.Rounded.Bedtime),
-    JOURNAL("history", "Journal", Icons.Rounded.AutoGraph),
-    SETTINGS("settings", "Settings", Icons.Rounded.Settings)
-}
+private val TOP_TABS = listOf(
+    FloatingNavItem("home", "Sleep", Icons.Rounded.Bedtime),
+    FloatingNavItem("history", "Journal", Icons.Rounded.AutoGraph),
+    FloatingNavItem("settings", "Settings", Icons.Rounded.Settings)
+)
 
 @Composable
 private fun SleepPulseNavApp(
@@ -103,52 +104,20 @@ private fun SleepPulseNavApp(
         val id = pendingSession
         if (id != null && id > 0L) {
             pendingOpenSessionId.value = null
-            navController.navigate("summary/$id") {
-                launchSingleTop = true
-            }
+            navController.navigate("summary/$id") { launchSingleTop = true }
         }
     }
 
     val backStack by navController.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
-    val showBottomBar = currentRoute in TopTab.entries.map { it.route }
+    val showBottomBar = currentRoute in TOP_TABS.map { it.route }
 
-    Scaffold(
-        containerColor = SleepColors.Background,
-        bottomBar = {
-            if (showBottomBar) {
-                NavigationBar(containerColor = SleepColors.Surface) {
-                    TopTab.entries.forEach { tab ->
-                        NavigationBarItem(
-                            selected = currentRoute == tab.route,
-                            onClick = {
-                                if (currentRoute != tab.route) {
-                                    navController.navigate(tab.route) {
-                                        popUpTo("home") { saveState = true }
-                                        launchSingleTop = true
-                                        restoreState = true
-                                    }
-                                }
-                            },
-                            icon = { Icon(tab.icon, contentDescription = tab.label) },
-                            label = { Text(tab.label) },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = SleepColors.Amber,
-                                selectedTextColor = SleepColors.Amber,
-                                indicatorColor = SleepColors.AmberDim,
-                                unselectedIconColor = SleepColors.TextMuted,
-                                unselectedTextColor = SleepColors.TextMuted
-                            )
-                        )
-                    }
-                }
-            }
-        }
-    ) { innerPadding ->
+    Box(modifier = Modifier.fillMaxSize()) {
         NavHost(
             navController = navController,
             startDestination = "home",
-            modifier = Modifier.padding(innerPadding)
+            enterTransition = { fadeIn(tween(220)) },
+            exitTransition = { fadeOut(tween(180)) }
         ) {
             composable("home") {
                 HomeScreen(
@@ -179,9 +148,7 @@ private fun SleepPulseNavApp(
                     onEndSleep = { sessionId ->
                         viewModel.stopSleepTracking(context)
                         if (sessionId > 0L) {
-                            navController.navigate("summary/$sessionId") {
-                                popUpTo("home")
-                            }
+                            navController.navigate("summary/$sessionId") { popUpTo("home") }
                         } else {
                             navController.popBackStack()
                         }
@@ -207,9 +174,7 @@ private fun SleepPulseNavApp(
                     onStopClipPlayback = viewModel::stopClipPlayback,
                     onShareClip = { viewModel.shareClip(context, it) },
                     onDeleteClip = viewModel::deleteClip,
-                    onSaveReflection = { mood, tags, notes ->
-                        viewModel.saveReflection(sessionId, mood, tags, notes)
-                    },
+                    onSaveReflection = { mood, tags, notes -> viewModel.saveReflection(sessionId, mood, tags, notes) },
                     onDeleteSession = { viewModel.deleteSession(sessionId) },
                     onBack = { navController.popBackStack() }
                 )
@@ -244,6 +209,23 @@ private fun SleepPulseNavApp(
                     onClearAllData = viewModel::clearAllData
                 )
             }
+        }
+
+        if (showBottomBar) {
+            FloatingBottomBar(
+                items = TOP_TABS,
+                selectedRoute = currentRoute,
+                onSelect = { route ->
+                    if (currentRoute != route) {
+                        navController.navigate(route) {
+                            popUpTo("home") { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    }
+                },
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
         }
     }
 }

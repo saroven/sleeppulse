@@ -49,8 +49,8 @@ jobs:
         run: |
           gh release create "${GITHUB_REF_NAME}" "SleepPulse-${GITHUB_REF_NAME}.apk" \
             --prerelease \
-            --title "SleepPulse — Initial Build (0.1.0-initial)" \
-            --notes "Initial pre-v1 Android APK build of **SleepPulse**.
+            --title "SleepPulse — ${GITHUB_REF_NAME}" \
+            --notes "Pre-v1 Android APK build of **SleepPulse** (Twilight Sunset UI redesign, Wake-Up Arc Dial, pure OLED Night Monitor, Slide to Wake Up, Floating Pill Nav, Snore & Sleep-Talk Clips, Ambient Sounds, Mood/Tags, and CSV/JSON Export).
 
           ### Included Features
           - **Smart Alarm** with wake-up window (Off / 15m / 30m / 45m), exact scheduling, gentle volume fade-in, vibration, and snooze
