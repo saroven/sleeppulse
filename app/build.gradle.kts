@@ -9,19 +9,50 @@ android {
     namespace = "com.sleeppulse.app"
     compileSdk = 35
 
+    val envVersionCode = System.getenv("VERSION_CODE")?.toIntOrNull()
+    val keystorePath = System.getenv("KEYSTORE_PATH")
+    val keystorePassword = System.getenv("KEYSTORE_PASSWORD")
+    val keyAliasName = System.getenv("KEY_ALIAS")
+    val keyPass = System.getenv("KEY_PASSWORD")
+    val hasPersistentKeystore =
+        !keystorePath.isNullOrBlank() &&
+            file(keystorePath).exists() &&
+            !keystorePassword.isNullOrBlank() &&
+            !keyAliasName.isNullOrBlank() &&
+            !keyPass.isNullOrBlank()
+
     defaultConfig {
         applicationId = "com.sleeppulse.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
+        versionCode = envVersionCode ?: 3
         versionName = "0.2.0-initial"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        if (hasPersistentKeystore) {
+            create("persistent") {
+                storeFile = file(keystorePath!!)
+                storePassword = keystorePassword
+                keyAlias = keyAliasName
+                keyPassword = keyPass
+            }
+        }
+    }
+
     buildTypes {
+        debug {
+            if (hasPersistentKeystore) {
+                signingConfig = signingConfigs.getByName("persistent")
+            }
+        }
         release {
             isMinifyEnabled = false
+            if (hasPersistentKeystore) {
+                signingConfig = signingConfigs.getByName("persistent")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

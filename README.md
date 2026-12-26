@@ -29,6 +29,10 @@ gradle testDebugUnitTest assembleDebug
 The debug APK is generated at:
 `app/build/outputs/apk/debug/app-debug.apk`
 
+### Signing & In-Place Updates
+
+GitHub Actions signs every build with a **permanent project keystore** stored in repository secrets (`KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`) and auto-increments `versionCode` using `100 + GITHUB_RUN_NUMBER`. This prevents Android's `"package conflicts with an existing package"` error so future releases update cleanly in place while preserving your sleep history and audio clips.
+
 ## Privacy
 
 Zero network permissions are requested in the app. All sensor processing, sleep history, tags, and notes stay strictly on your device.

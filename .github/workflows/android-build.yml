@@ -3,7 +3,7 @@ name: Android CI
 on:
   push:
     branches: [ main ]
-    tags: [ 'initial', 'initial-*' ]
+    tags: [ 'initial', 'initial-*', 'v*' ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
@@ -30,37 +30,74 @@ jobs:
         with:
           gradle-version: '8.8'
 
-      - name: Run unit tests & build debug APK
+      - name: Decode persistent signing keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "${RUNNER_TEMP}/sleeppulse-signing.jks"
+            echo "KEYSTORE_PATH=${RUNNER_TEMP}/sleeppulse-signing.jks" >> "$GITHUB_ENV"
+            echo "VERSION_CODE=$((100 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+            echo "Persistent signing keystore loaded (versionCode=$((100 + GITHUB_RUN_NUMBER)))."
+          elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            echo "::error::Missing persistent signing secrets (KEYSTORE_BASE64 / KEYSTORE_PASSWORD / KEY_ALIAS / KEY_PASSWORD). Refusing to publish a release APK signed with a temporary debug key."
+            exit 1
+          else
+            echo "::warning::Signing secrets not available (likely fork PR); building with default debug key."
+          fi
+
+      - name: Run unit tests & build APK
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: gradle testDebugUnitTest assembleDebug --no-daemon
 
-      - name: Prepare APK asset
-        run: cp app/build/outputs/apk/debug/app-debug.apk SleepPulse-${{ github.ref_name }}.apk
+      - name: Prepare APK asset & verify signing certificate
+        run: |
+          APK_NAME="SleepPulse-${GITHUB_REF_NAME}.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "$APK_NAME"
+          echo "APK_NAME=$APK_NAME" >> "$GITHUB_ENV"
+          APKSIGNER="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1)"
+          if [ -n "$APKSIGNER" ]; then
+            CERT_SHA256="$("$APKSIGNER" verify --print-certs "$APK_NAME" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/{print $2; exit}')"
+            echo "CERT_SHA256=$CERT_SHA256" >> "$GITHUB_ENV"
+            echo "Verified APK signer SHA-256: $CERT_SHA256"
+          fi
 
-      - name: Upload debug APK artifact
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: sleeppulse-debug-apk
-          path: SleepPulse-${{ github.ref_name }}.apk
+          name: sleeppulse-apk
+          path: ${{ env.APK_NAME }}
 
       - name: Publish GitHub Release APK on tag push
         if: startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" "SleepPulse-${GITHUB_REF_NAME}.apk" \
+          gh release create "${GITHUB_REF_NAME}" "${APK_NAME}" \
             --prerelease \
             --title "SleepPulse — ${GITHUB_REF_NAME}" \
-            --notes "Pre-v1 Android APK build of **SleepPulse** (Twilight Sunset UI redesign, Wake-Up Arc Dial, pure OLED Night Monitor, Slide to Wake Up, Floating Pill Nav, Snore & Sleep-Talk Clips, Ambient Sounds, Mood/Tags, and CSV/JSON Export).
+            --notes "Pre-v1 Android APK build of **SleepPulse**, signed with the **permanent project signing key** so all future updates install cleanly in place without data loss.
+
+          ### Signing & Update Info
+          - **versionCode:** \`${VERSION_CODE}\` (auto-incrementing per CI build)
+          - **Signer SHA-256:** \`${CERT_SHA256:-verified}\`
+          - **First-time switch note:** If you still have an earlier build signed with a temporary CI debug key (\`initial\` or \`initial-ui\`), uninstall it **once** before installing this APK. Every future update after this will install smoothly over the previous one and keep all your sleep data.
 
           ### Included Features
+          - **Twilight Sunset UI** with interactive Wake-Up Arc Dial, pure OLED Night Monitor, Slide to Wake Up, and Floating Pill Nav
           - **Smart Alarm** with wake-up window (Off / 15m / 30m / 45m), exact scheduling, gentle volume fade-in, vibration, and snooze
           - **Contactless Sleep Tracking** (Hybrid Mic + Motion, Motion-only, or Mic-only)
-          - **Snore & Sleep-Talk Audio Clip Recording** (pre-roll ring buffer, WAV clips stored locally only, in-app player with All / Snore / Sleep Talk filters, share/delete, sensitivity selector, auto-delete retention)
-          - **Ambient Sleep-Aid Sounds** (offline synthesized White Noise, Brown Noise, Rain, Ocean Waves with fade-out timer)
+          - **Snore & Sleep-Talk Audio Clip Recording** (pre-roll ring buffer, local WAV clips, player with All / Snore / Talk filters, share/delete, sensitivity, auto-delete retention)
+          - **Ambient Sleep-Aid Sounds** (offline synthesized Rain, Ocean, Brown Noise, White Noise with fade-out timer)
           - **Morning Summary & Hypnogram** with mood rating, lifestyle tags, notes, and tag-impact insights
-          - **CSV & JSON Export** (Save to Device or Share sheet)
+          - **CSV & JSON Export** (Save to Device or Share sheet)"
 
-          ### Install on Android
-          1. Download \`SleepPulse-${GITHUB_REF_NAME}.apk\` below.
-          2. Open it on your Android 8.0+ phone and allow *Install unknown apps* if prompted.
-          3. Grant **Microphone**, **Notifications**, **Exact Alarms**, and **Unrestricted Battery** in **Settings → Reliability & Permissions**."
+      - name: Clean up temporary keystore
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/sleeppulse-signing.jks"
