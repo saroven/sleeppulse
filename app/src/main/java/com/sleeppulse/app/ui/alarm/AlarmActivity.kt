@@ -79,14 +79,17 @@ class AlarmActivity : ComponentActivity() {
     private var sessionId: Long = -1L
     private var wakeReason: String = "Scheduled alarm time"
     private var snoozeMinutes: Int = 9
+    private var isPreviewMode: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableLockScreenWake()
         AmbientSoundPlayer.stop()
 
+        isPreviewMode = intent.getBooleanExtra(EXTRA_PREVIEW_MODE, false)
         sessionId = intent.getLongExtra(AlarmReceiver.EXTRA_SESSION_ID, -1L)
-        wakeReason = intent.getStringExtra(AlarmReceiver.EXTRA_WAKE_REASON) ?: "Scheduled alarm time"
+        wakeReason = intent.getStringExtra(AlarmReceiver.EXTRA_WAKE_REASON)
+            ?: if (isPreviewMode) "Alarm preview • Slide to close" else "Scheduled alarm time"
 
         lifecycleScope.launch {
             val settings = (application as SleepPulseApp).repository.settings.first()
@@ -102,6 +105,7 @@ class AlarmActivity : ComponentActivity() {
                 AlarmScreen(
                     reason = wakeReason,
                     snoozeMinutes = snoozeMinutes,
+                    isPreviewMode = isPreviewMode,
                     onSnooze = { snoozeAlarm() },
                     onDismiss = { dismissAlarm() }
                 )
@@ -187,23 +191,27 @@ class AlarmActivity : ComponentActivity() {
 
     private fun snoozeAlarm() {
         stopOutputs()
-        SmartAlarmScheduler.scheduleExactAlarm(
-            this,
-            System.currentTimeMillis() + snoozeMinutes * 60_000L,
-            sessionId,
-            "Snooze alarm (${snoozeMinutes}m)"
-        )
+        if (!isPreviewMode) {
+            SmartAlarmScheduler.scheduleExactAlarm(
+                this,
+                System.currentTimeMillis() + snoozeMinutes * 60_000L,
+                sessionId,
+                "Snooze alarm (${snoozeMinutes}m)"
+            )
+        }
         finish()
     }
 
     private fun dismissAlarm() {
         stopOutputs()
-        SleepTrackingService.stop(this, wakeReason)
-        val mainIntent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            if (sessionId > 0L) putExtra(MainActivity.EXTRA_OPEN_SESSION_ID, sessionId)
+        if (!isPreviewMode) {
+            SleepTrackingService.stop(this, wakeReason)
+            val mainIntent = Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                if (sessionId > 0L) putExtra(MainActivity.EXTRA_OPEN_SESSION_ID, sessionId)
+            }
+            startActivity(mainIntent)
         }
-        startActivity(mainIntent)
         finish()
     }
 
@@ -211,12 +219,17 @@ class AlarmActivity : ComponentActivity() {
         stopOutputs()
         super.onDestroy()
     }
+
+    companion object {
+        const val EXTRA_PREVIEW_MODE = "extra_preview_mode"
+    }
 }
 
 @Composable
 private fun AlarmScreen(
     reason: String,
     snoozeMinutes: Int,
+    isPreviewMode: Boolean = false,
     onSnooze: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -251,7 +264,7 @@ private fun AlarmScreen(
                 Icon(Icons.Rounded.WbSunny, contentDescription = null, tint = SleepColors.Sunset, modifier = Modifier.size(34.dp))
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "GOOD MORNING",
+                    text = if (isPreviewMode) "ALARM PREVIEW" else "GOOD MORNING",
                     style = MaterialTheme.typography.labelLarge,
                     color = SleepColors.SunsetSoft,
                     letterSpacing = 2.sp
@@ -286,14 +299,16 @@ private fun AlarmScreen(
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 SlideToWakeBar(
-                    label = "Slide to Dismiss",
+                    label = if (isPreviewMode) "Slide to Close Preview" else "Slide to Dismiss",
                     accent = SleepColors.Sunset,
                     onConfirmed = onDismiss
                 )
-                TextButton(onClick = onSnooze) {
-                    Icon(Icons.Rounded.Snooze, contentDescription = null, tint = SleepColors.TextSecondary, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.size(8.dp))
-                    Text("Snooze ${snoozeMinutes} min", color = SleepColors.TextSecondary, fontSize = 15.sp)
+                if (!isPreviewMode) {
+                    TextButton(onClick = onSnooze) {
+                        Icon(Icons.Rounded.Snooze, contentDescription = null, tint = SleepColors.TextSecondary, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.size(8.dp))
+                        Text("Snooze ${snoozeMinutes} min", color = SleepColors.TextSecondary, fontSize = 15.sp)
+                    }
                 }
             }
         }

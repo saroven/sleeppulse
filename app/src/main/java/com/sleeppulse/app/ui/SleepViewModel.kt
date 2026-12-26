@@ -34,6 +34,12 @@ import kotlinx.coroutines.withContext
 class SleepViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = (application as SleepPulseApp).repository
 
+    val settingsOrNull: StateFlow<UserSettings?> = repository.settings.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5_000),
+        null
+    )
+
     val settings: StateFlow<UserSettings> = repository.settings.stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(5_000),
@@ -45,6 +51,9 @@ class SleepViewModel(application: Application) : AndroidViewModel(application) {
         SharingStarted.WhileSubscribed(5_000),
         emptyList()
     )
+
+    private val _clipCountsBySession = MutableStateFlow<Map<Long, Int>>(emptyMap())
+    val clipCountsBySession: StateFlow<Map<Long, Int>> = _clipCountsBySession.asStateFlow()
 
     val activeSession: StateFlow<SleepSessionEntity?> = repository.activeSession.stateIn(
         viewModelScope,
@@ -58,6 +67,15 @@ class SleepViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _preSleepTags = MutableStateFlow<Set<String>>(emptySet())
     val preSleepTags: StateFlow<Set<String>> = _preSleepTags.asStateFlow()
+
+    fun refreshClipCounts() = viewModelScope.launch(Dispatchers.IO) {
+        val counts = repository.getAllClips().groupingBy { it.sessionId }.eachCount()
+        _clipCountsBySession.value = counts
+    }
+
+    fun completeOnboarding() = viewModelScope.launch {
+        repository.updateOnboardingCompleted(true)
+    }
 
     fun togglePreSleepTag(tag: String) {
         val current = _preSleepTags.value
@@ -81,6 +99,7 @@ class SleepViewModel(application: Application) : AndroidViewModel(application) {
             AudioClipPlayer.stop()
         }
         repository.deleteClip(clip)
+        refreshClipCounts()
     }
 
     fun shareClip(context: Context, clip: AudioClipEntity) {

@@ -54,7 +54,9 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.sleeppulse.app.alarm.SmartAlarmScheduler
 import com.sleeppulse.app.data.preferences.UserSettings
+import com.sleeppulse.app.ui.alarm.AlarmActivity
 import com.sleeppulse.app.ui.components.GlassCard
+import com.sleeppulse.app.ui.components.TwilightBackdrop
 import com.sleeppulse.app.ui.theme.SleepColors
 import java.util.Locale
 
@@ -109,75 +111,83 @@ fun SettingsScreen(
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(SleepColors.BackgroundBrush)
-            .statusBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 22.dp)
-            .padding(top = 18.dp, bottom = 108.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
-    ) {
-        Text("Settings", style = MaterialTheme.typography.headlineMedium)
+    TwilightBackdrop {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 22.dp)
+                .padding(top = 18.dp, bottom = 112.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
+        ) {
+            Text("Settings", style = MaterialTheme.typography.headlineMedium)
 
-        SectionHeader("RELIABILITY")
-        GlassCard {
-            Column {
-                StatusRow("Microphone", micGranted) {
-                    context.startActivity(
-                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                            data = Uri.fromParts("package", context.packageName, null)
-                        }
-                    )
-                }
-                RowDivider()
-                StatusRow("Notifications", notifGranted) {
-                    context.startActivity(
-                        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                        }
-                    )
-                }
-                RowDivider()
-                StatusRow("Exact Alarms", exactAlarmGranted) {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            SectionHeader("RELIABILITY")
+            GlassCard {
+                Column {
+                    StatusRow("Microphone", micGranted) {
                         context.startActivity(
-                            Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
                                 data = Uri.fromParts("package", context.packageName, null)
                             }
                         )
                     }
-                }
-                RowDivider()
-                StatusRow("Unrestricted Battery", batteryUnrestricted) {
-                    try {
+                    RowDivider()
+                    StatusRow("Notifications", notifGranted) {
                         context.startActivity(
-                            Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                                data = Uri.fromParts("package", context.packageName, null)
+                            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
                             }
                         )
-                    } catch (_: Throwable) {
-                        context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                    }
+                    RowDivider()
+                    StatusRow("Exact Alarms", exactAlarmGranted) {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            context.startActivity(
+                                Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+                                    data = Uri.fromParts("package", context.packageName, null)
+                                }
+                            )
+                        }
+                    }
+                    RowDivider()
+                    StatusRow("Unrestricted Battery", batteryUnrestricted) {
+                        try {
+                            context.startActivity(
+                                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                                    data = Uri.fromParts("package", context.packageName, null)
+                                }
+                            )
+                        } catch (_: Throwable) {
+                            context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                        }
                     }
                 }
             }
-        }
 
-        SectionHeader("ALARM")
-        GlassCard {
-            Column {
-                ValueRow("Alarm tone", toneTitle) {
-                    val currentUri = settings.alarmToneUri?.let { Uri.parse(it) }
-                        ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-                    val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
-                        putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
-                        putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Select Alarm Tone")
-                        putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, currentUri)
-                        putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+            SectionHeader("ALARM")
+            GlassCard {
+                Column {
+                    ValueRow("Alarm tone", toneTitle) {
+                        val currentUri = settings.alarmToneUri?.let { Uri.parse(it) }
+                            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                        val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+                            putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
+                            putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Select Alarm Tone")
+                            putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, currentUri)
+                            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+                        }
+                        ringtoneLauncher.launch(intent)
                     }
-                    ringtoneLauncher.launch(intent)
-                }
+                    RowDivider()
+                    ValueRow("Preview alarm", "Test sound & wake UI") {
+                        context.startActivity(
+                            Intent(context, AlarmActivity::class.java).apply {
+                                putExtra(AlarmActivity.EXTRA_PREVIEW_MODE, true)
+                            }
+                        )
+                    }
                 RowDivider()
                 Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                     Text("Gentle fade-in", style = MaterialTheme.typography.bodyLarge)
@@ -349,6 +359,7 @@ fun SettingsScreen(
                 }
             }
         }
+    }
     }
 
     if (showClearDialog) {

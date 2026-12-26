@@ -75,8 +75,10 @@ import com.sleeppulse.app.domain.AmbientSound
 import com.sleeppulse.app.domain.LifestyleTags
 import com.sleeppulse.app.domain.TrackingMode
 import com.sleeppulse.app.tracking.AmbientPlaybackState
+import com.sleeppulse.app.ui.components.GlowButton
 import com.sleeppulse.app.ui.components.QuickActionPill
 import com.sleeppulse.app.ui.components.TimeFormatter
+import com.sleeppulse.app.ui.components.TwilightBackdrop
 import com.sleeppulse.app.ui.components.WakeUpArcDial
 import com.sleeppulse.app.ui.theme.SleepColors
 import java.util.Locale
@@ -128,17 +130,13 @@ fun HomeScreen(
     val notesLabel = if (preSleepTags.isNotEmpty()) "${preSleepTags.size} tag${if (preSleepTags.size > 1) "s" else ""}" else "Notes"
     val modeLabel = settings.trackingMode.label
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(SleepColors.BackgroundBrush)
-            .statusBarsPadding()
-    ) {
+    TwilightBackdrop(showHorizonGlow = true) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .statusBarsPadding()
                 .padding(horizontal = 24.dp)
-                .padding(top = 18.dp, bottom = 104.dp),
+                .padding(top = 18.dp, bottom = 108.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
@@ -190,7 +188,7 @@ fun HomeScreen(
             // Hero Circular Wake-Up Arc Dial
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 WakeUpArcDial(
                     alarmHour = settings.alarmHour,
@@ -199,16 +197,17 @@ fun HomeScreen(
                     targetAlarmMillis = nextAlarmMs,
                     onTimeChanged = onUpdateAlarmTime,
                     onTapCenter = { showTimePicker = true },
-                    size = 272.dp
+                    onTapWindowPill = { activeSheet = HomeSheet.MODE },
+                    size = 282.dp
                 )
                 Text(
-                    text = "Drag dial or tap time to adjust",
+                    text = "Drag ring or tap time to adjust",
                     style = MaterialTheme.typography.labelSmall,
                     color = SleepColors.TextMuted
                 )
             }
 
-            // Bottom Controls Cluster: 3 Pills + 1 Hero Start Button
+            // Bottom Controls Cluster: 3 Pills + Glowing Start Button
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -216,7 +215,7 @@ fun HomeScreen(
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     QuickActionPill(
                         icon = Icons.Rounded.GraphicEq,
@@ -248,7 +247,11 @@ fun HomeScreen(
                     )
                 }
 
-                Button(
+                GlowButton(
+                    text = if (isTracking) "Open Sleep Monitor" else "Start Sleep",
+                    icon = if (isTracking) Icons.Rounded.Bedtime else Icons.Rounded.PlayArrow,
+                    containerColor = if (isTracking) SleepColors.Sky else SleepColors.Sunset,
+                    contentColor = Color(0xFF1A0D05),
                     onClick = {
                         if (isTracking) {
                             onOpenTracking()
@@ -271,28 +274,8 @@ fun HomeScreen(
                                 onOpenTracking()
                             }
                         }
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(60.dp),
-                    shape = RoundedCornerShape(30.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (isTracking) SleepColors.Sky else SleepColors.Sunset,
-                        contentColor = Color(0xFF1A0D05)
-                    )
-                ) {
-                    Icon(
-                        imageVector = if (isTracking) Icons.Rounded.Bedtime else Icons.Rounded.PlayArrow,
-                        contentDescription = null,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = if (isTracking) "Open Sleep Monitor" else "Start Sleep",
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
+                    }
+                )
             }
         }
     }

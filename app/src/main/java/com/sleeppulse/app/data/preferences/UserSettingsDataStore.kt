@@ -31,7 +31,8 @@ data class UserSettings(
     val ambientVolume: Float = 0.55f,
     val recordAudioClips: Boolean = true,
     val clipSensitivity: Int = 1, // 0 = Low, 1 = Medium, 2 = High
-    val clipRetentionDays: Int = 14
+    val clipRetentionDays: Int = 14,
+    val onboardingCompleted: Boolean = false
 )
 
 class UserSettingsDataStore(private val context: Context) {
@@ -52,6 +53,7 @@ class UserSettingsDataStore(private val context: Context) {
         val RECORD_AUDIO_CLIPS = booleanPreferencesKey("record_audio_clips")
         val CLIP_SENSITIVITY = intPreferencesKey("clip_sensitivity")
         val CLIP_RETENTION_DAYS = intPreferencesKey("clip_retention_days")
+        val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
     }
 
     val settings: Flow<UserSettings> = context.dataStore.data.map { prefs ->
@@ -70,7 +72,8 @@ class UserSettingsDataStore(private val context: Context) {
             ambientVolume = prefs[Keys.AMBIENT_VOLUME] ?: 0.55f,
             recordAudioClips = prefs[Keys.RECORD_AUDIO_CLIPS] ?: true,
             clipSensitivity = prefs[Keys.CLIP_SENSITIVITY] ?: 1,
-            clipRetentionDays = prefs[Keys.CLIP_RETENTION_DAYS] ?: 14
+            clipRetentionDays = prefs[Keys.CLIP_RETENTION_DAYS] ?: 14,
+            onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false
         )
     }
 
@@ -129,5 +132,9 @@ class UserSettingsDataStore(private val context: Context) {
 
     suspend fun updateClipRetentionDays(days: Int) {
         context.dataStore.edit { it[Keys.CLIP_RETENTION_DAYS] = days.coerceIn(1, 90) }
+    }
+
+    suspend fun updateOnboardingCompleted(completed: Boolean) {
+        context.dataStore.edit { it[Keys.ONBOARDING_COMPLETED] = completed }
     }
 }

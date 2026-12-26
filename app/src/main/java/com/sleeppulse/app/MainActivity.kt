@@ -9,6 +9,8 @@ import androidx.activity.viewModels
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.Icons
@@ -31,9 +33,11 @@ import androidx.navigation.navArgument
 import com.sleeppulse.app.ui.SleepViewModel
 import com.sleeppulse.app.ui.components.FloatingBottomBar
 import com.sleeppulse.app.ui.components.FloatingNavItem
+import com.sleeppulse.app.ui.components.TwilightBackdrop
 import com.sleeppulse.app.ui.screens.HistoryScreen
 import com.sleeppulse.app.ui.screens.HomeScreen
 import com.sleeppulse.app.ui.screens.MorningSummaryScreen
+import com.sleeppulse.app.ui.screens.OnboardingScreen
 import com.sleeppulse.app.ui.screens.SettingsScreen
 import com.sleeppulse.app.ui.screens.TrackingScreen
 import com.sleeppulse.app.ui.theme.SleepPulseTheme
@@ -89,16 +93,28 @@ private fun SleepPulseNavApp(
     viewModel: SleepViewModel,
     pendingOpenSessionId: MutableStateFlow<Long?>
 ) {
+    val settingsOrNull by viewModel.settingsOrNull.collectAsStateWithLifecycle()
+    val loadedSettings = settingsOrNull
+    if (loadedSettings == null) {
+        // Brief zero-flash twilight placeholder while DataStore resolves initial onboarding flag
+        TwilightBackdrop {}
+        return
+    }
+
     val navController = rememberNavController()
     val context = LocalContext.current
 
-    val settings by viewModel.settings.collectAsStateWithLifecycle()
     val completedSessions by viewModel.completedSessions.collectAsStateWithLifecycle()
+    val clipCounts by viewModel.clipCountsBySession.collectAsStateWithLifecycle()
     val liveState by viewModel.liveTrackingState.collectAsStateWithLifecycle()
     val ambientState by viewModel.ambientState.collectAsStateWithLifecycle()
     val clipPlaybackState by viewModel.clipPlaybackState.collectAsStateWithLifecycle()
     val preSleepTags by viewModel.preSleepTags.collectAsStateWithLifecycle()
     val pendingSession by pendingOpenSessionId.collectAsStateWithLifecycle()
+
+    LaunchedEffect(completedSessions.size) {
+        viewModel.refreshClipCounts()
+    }
 
     LaunchedEffect(pendingSession) {
         val id = pendingSession
@@ -108,6 +124,7 @@ private fun SleepPulseNavApp(
         }
     }
 
+    val startDest = if (loadedSettings.onboardingCompleted) "home" else "onboarding"
     val backStack by navController.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
     val showBottomBar = currentRoute in TOP_TABS.map { it.route }
@@ -115,13 +132,24 @@ private fun SleepPulseNavApp(
     Box(modifier = Modifier.fillMaxSize()) {
         NavHost(
             navController = navController,
-            startDestination = "home",
-            enterTransition = { fadeIn(tween(220)) },
-            exitTransition = { fadeOut(tween(180)) }
+            startDestination = startDest,
+            enterTransition = { fadeIn(tween(260)) + scaleIn(initialScale = 0.985f, animationSpec = tween(260)) },
+            exitTransition = { fadeOut(tween(180)) + scaleOut(targetScale = 0.985f, animationSpec = tween(180)) }
         ) {
+            composable("onboarding") {
+                OnboardingScreen(
+                    onFinished = {
+                        viewModel.completeOnboarding()
+                        navController.navigate("home") {
+                            popUpTo("onboarding") { inclusive = true }
+                        }
+                    }
+                )
+            }
+
             composable("home") {
                 HomeScreen(
-                    settings = settings,
+                    settings = loadedSettings,
                     lastSession = completedSessions.firstOrNull(),
                     ambientState = ambientState,
                     preSleepTags = preSleepTags,
@@ -183,6 +211,7 @@ private fun SleepPulseNavApp(
             composable("history") {
                 HistoryScreen(
                     sessions = completedSessions,
+                    clipCountsBySession = clipCounts,
                     onOpenSession = { id -> navController.navigate("summary/$id") },
                     onShareCsv = { viewModel.shareCsv(context) },
                     onShareJson = { viewModel.shareJson(context) },
@@ -194,7 +223,7 @@ private fun SleepPulseNavApp(
 
             composable("settings") {
                 SettingsScreen(
-                    settings = settings,
+                    settings = loadedSettings,
                     sessionCount = completedSessions.size,
                     onUpdateSleepGoal = viewModel::updateSleepGoal,
                     onUpdateSnoozeMinutes = viewModel::updateSnoozeMinutes,

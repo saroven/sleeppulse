@@ -33,6 +33,8 @@ class SleepRepository(
     fun observeClips(sessionId: Long): Flow<List<AudioClipEntity>> =
         dao.observeClipsForSession(sessionId)
 
+    suspend fun getAllClips(): List<AudioClipEntity> = dao.getAllClips()
+
     suspend fun getActiveSession(): SleepSessionEntity? = dao.getActiveSession()
 
     suspend fun getSessionById(sessionId: Long): SleepSessionEntity? = dao.getSessionById(sessionId)
@@ -96,6 +98,7 @@ class SleepRepository(
     suspend fun updateRecordAudioClips(enabled: Boolean) = settingsStore.updateRecordAudioClips(enabled)
     suspend fun updateClipSensitivity(level: Int) = settingsStore.updateClipSensitivity(level)
     suspend fun updateClipRetentionDays(days: Int) = settingsStore.updateClipRetentionDays(days)
+    suspend fun updateOnboardingCompleted(completed: Boolean) = settingsStore.updateOnboardingCompleted(completed)
 
     /**
      * Generates 7 realistic sample nights on explicit user request so charts, mood/tag insights,
