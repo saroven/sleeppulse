@@ -1,6 +1,10 @@
 package com.sleeppulse.app.tracking
 
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.log10
 import kotlin.math.max
+import kotlin.math.sqrt
 
 enum class AudioEventType(val label: String) {
     SNORE("Snore"),
@@ -22,8 +26,14 @@ data class RecordedAudioEvent(
 )
 
 /**
- * Pure Kotlin state machine detecting snore and sleep-talk events from 250ms PCM frames.
- * Maintains an adaptive ambient noise floor, pre-roll circular buffer, cooldown, and per-session cap.
+ * Pure Kotlin audio event detector & classifier using:
+ * 1. DC-offset removal + 65 Hz 1st-order high-pass filter (removes AC/fan hum & handling thuds)
+ * 2. 32ms (512-sample) sub-frame Goertzel multi-band spectral analysis:
+ *    - Snore band (100, 150, 200, 260 Hz)
+ *    - Vocal formant band (450, 750, 1150, 1750 Hz)
+ *    - Rustle / broadband noise band (3000, 4200, 5600 Hz)
+ * 3. Envelope modulation depth (syllable variation) to distinguish modulated speech from snoring
+ * 4. Strict broadband rustle/click rejection so bedsheet rustles & fan gusts are ignored
  */
 class AudioEventDetector(
     private val sampleRate: Int = 16_000,
@@ -42,10 +52,21 @@ class AudioEventDetector(
     private var lastActiveMs: Long = 0L
     private var lastClipSavedMs: Long = Long.MIN_VALUE / 2
     private var peakDb: Float = -90f
-    private var snoreScoreSum: Float = 0f
-    private var talkScoreSum: Float = 0f
-    private var activeFrameCount: Int = 0
+
+    // Accumulated spectral & temporal features across active sub-frames
+    private var snoreEnergySum: Double = 0.0
+    private var voiceEnergySum: Double = 0.0
+    private var noiseEnergySum: Double = 0.0
+    private var validSubFrames: Int = 0
+    private var voiceSubFrames: Int = 0
+    private var snoreSubFrames: Int = 0
+    private val subFrameRmsList = ArrayList<Float>()
+
     private var clipsSavedCount: Int = 0
+
+    // 1st-order high-pass filter state (cutoff ~65 Hz @ 16kHz)
+    private var hpPrevX: Double = 0.0
+    private var hpPrevY: Double = 0.0
 
     // Sensitivity: 0 = Low, 1 = Medium, 2 = High
     var sensitivity: Int = 1
@@ -59,14 +80,26 @@ class AudioEventDetector(
         lastActiveMs = 0L
         lastClipSavedMs = Long.MIN_VALUE / 2
         peakDb = -90f
-        snoreScoreSum = 0f
-        talkScoreSum = 0f
-        activeFrameCount = 0
+        resetFeatureAccumulators()
         clipsSavedCount = 0
+        hpPrevX = 0.0
+        hpPrevY = 0.0
+    }
+
+    private fun resetFeatureAccumulators() {
+        snoreEnergySum = 0.0
+        voiceEnergySum = 0.0
+        noiseEnergySum = 0.0
+        validSubFrames = 0
+        voiceSubFrames = 0
+        snoreSubFrames = 0
+        subFrameRmsList.clear()
     }
 
     /**
-     * Processes one PCM audio frame. Returns a finalized [RecordedAudioEvent] when a clip finishes.
+     * Processes one PCM audio frame (typically 250ms = 4000 samples).
+     * Returns a finalized [RecordedAudioEvent] when a valid snore/talk clip finishes,
+     * or null if no event / rejected noise.
      */
     fun processFrame(
         pcm: ShortArray,
@@ -75,42 +108,58 @@ class AudioEventDetector(
         recordingEnabled: Boolean
     ): RecordedAudioEvent? {
         if (count <= 0) return null
-        val rmsDb = SleepStageClassifier.computeRmsDb(pcm, count)
-        val zcrHz = computeZeroCrossingHz(pcm, count, sampleRate)
+
+        // High-pass filter into normalized float array (-1..1) to strip DC & <65Hz hum
+        val filtered = DoubleArray(count)
+        val hpAlpha = 0.975 // ~65 Hz cutoff at 16 kHz
+        var sumSq = 0.0
+        for (i in 0 until count) {
+            val x = pcm[i] / 32768.0
+            val y = hpAlpha * (hpPrevY + x - hpPrevX)
+            hpPrevX = x
+            hpPrevY = y
+            filtered[i] = y
+            sumSq += y * y
+        }
+        val rms = sqrt(sumSq / count)
+        val rmsDb = if (rms < 1e-5) -90f else (20.0 * log10(rms)).toFloat().coerceIn(-90f, 0f)
 
         val deltaThresholdDb = when (sensitivity) {
-            0 -> 17f // Low sensitivity (only loud events)
-            2 -> 9f  // High sensitivity
-            else -> 13f // Medium default
+            0 -> 17f
+            2 -> 10f
+            else -> 13f
         }
         val minAbsoluteDb = when (sensitivity) {
             0 -> -34f
-            2 -> -45f
-            else -> -40f
+            2 -> -44f
+            else -> -39f
         }
 
         val isLoud = rmsDb >= minAbsoluteDb && (rmsDb - ambientFloorDb) >= deltaThresholdDb
 
         if (!isCapturing) {
-            // Update adaptive noise floor only during quiet frames
             if (!isLoud) {
                 ambientFloorDb = (ambientFloorDb * 0.94f + rmsDb * 0.06f).coerceIn(-75f, -25f)
             }
 
             if (recordingEnabled && isLoud && clipsSavedCount < maxClipsPerSession && (nowMillis - lastClipSavedMs) >= cooldownMs) {
-                // Start capturing with pre-roll so the beginning of the snore/word is preserved
+                // Pre-check: don't even open a capture if this frame is pure high-freq rustle/hiss
+                val preCheck = analyzeSubFrames(filtered, count)
+                if (preCheck.noiseRatio > 0.45 && preCheck.snoreEnergy < preCheck.noiseEnergy) {
+                    preRollBuffer.write(pcm, count)
+                    return null
+                }
+
                 isCapturing = true
                 captureStartMs = nowMillis
                 lastActiveMs = nowMillis
                 peakDb = rmsDb
-                snoreScoreSum = 0f
-                talkScoreSum = 0f
-                activeFrameCount = 0
+                resetFeatureAccumulators()
                 captureBuffer.clear()
                 val preRoll = preRollBuffer.snapshot()
                 for (s in preRoll) captureBuffer.add(s)
                 appendSamples(pcm, count)
-                scoreFrame(zcrHz, rmsDb)
+                accumulateSubFrames(filtered, count)
             } else {
                 preRollBuffer.write(pcm, count)
             }
@@ -122,7 +171,7 @@ class AudioEventDetector(
         if (isLoud) {
             lastActiveMs = nowMillis
             peakDb = max(peakDb, rmsDb)
-            scoreFrame(zcrHz, rmsDb)
+            accumulateSubFrames(filtered, count)
         }
 
         val maxSamples = (sampleRate * maxClipSeconds).toInt()
@@ -135,12 +184,7 @@ class AudioEventDetector(
             captureBuffer.clear()
             preRollBuffer.clear()
 
-            // Require at least 2 active loud frames so brief single clicks/bumps aren't saved
-            if (activeFrameCount < 2) {
-                return null
-            }
-
-            val eventType = classifyEvent()
+            val eventType = classifyEvent() ?: return null
             val durationMs = ((samples.size.toLong() * 1_000L) / sampleRate).coerceAtLeast(250L)
             lastClipSavedMs = nowMillis
             clipsSavedCount++
@@ -163,27 +207,153 @@ class AudioEventDetector(
         }
     }
 
-    private fun scoreFrame(zcrHz: Float, rmsDb: Float) {
-        activeFrameCount++
-        val strength = ((rmsDb + 45f) / 25f).coerceIn(0.2f, 1.5f)
-        when {
-            // Snoring tends to be lower frequency rumble (40..360 Hz ZCR)
-            zcrHz in 40f..360f -> snoreScoreSum += strength
-            // Speech / sleep-talk spans mid-range vocal frequencies (360..1650 Hz ZCR)
-            zcrHz in 360f..1650f -> talkScoreSum += strength
-            else -> {
-                // High-frequency noise / rustle slightly contributes to neither
+    private data class FrameBandSummary(
+        val snoreEnergy: Double,
+        val voiceEnergy: Double,
+        val noiseEnergy: Double
+    ) {
+        val total: Double get() = snoreEnergy + voiceEnergy + noiseEnergy + 1e-12
+        val noiseRatio: Double get() = noiseEnergy / total
+    }
+
+    private fun analyzeSubFrames(filtered: DoubleArray, count: Int): FrameBandSummary {
+        val subLen = minOf(512, count)
+        if (subLen < 64) return FrameBandSummary(0.0, 0.0, 0.0)
+        var sSum = 0.0
+        var vSum = 0.0
+        var nSum = 0.0
+        var offset = 0
+        while (offset + subLen <= count) {
+            val sE = goertzelBandEnergy(filtered, offset, subLen, sampleRate, SNORE_FREQS)
+            val vE = goertzelBandEnergy(filtered, offset, subLen, sampleRate, VOICE_FREQS)
+            val nE = goertzelBandEnergy(filtered, offset, subLen, sampleRate, NOISE_FREQS)
+            sSum += sE
+            vSum += vE
+            nSum += nE
+            offset += subLen
+        }
+        return FrameBandSummary(sSum, vSum, nSum)
+    }
+
+    private fun accumulateSubFrames(filtered: DoubleArray, count: Int) {
+        val subLen = 512 // 32ms at 16kHz
+        var offset = 0
+        while (offset + subLen <= count) {
+            var sq = 0.0
+            for (i in offset until offset + subLen) {
+                val v = filtered[i]
+                sq += v * v
             }
+            val subRms = sqrt(sq / subLen).toFloat()
+            subFrameRmsList.add(subRms)
+
+            if (subRms >= 0.008f) {
+                val sE = goertzelBandEnergy(filtered, offset, subLen, sampleRate, SNORE_FREQS)
+                val vE = goertzelBandEnergy(filtered, offset, subLen, sampleRate, VOICE_FREQS)
+                val nE = goertzelBandEnergy(filtered, offset, subLen, sampleRate, NOISE_FREQS)
+                val total = sE + vE + nE + 1e-12
+                val nRatio = nE / total
+
+                // Only count non-rustle sub-frames toward vocal/snore classification
+                if (nRatio <= 0.42) {
+                    validSubFrames++
+                    snoreEnergySum += sE
+                    voiceEnergySum += vE
+                    noiseEnergySum += nE
+                    if (sE >= vE * 0.72) {
+                        snoreSubFrames++
+                    } else {
+                        voiceSubFrames++
+                    }
+                } else {
+                    noiseEnergySum += nE
+                }
+            }
+            offset += subLen
         }
     }
 
-    private fun classifyEvent(): AudioEventType = when {
-        snoreScoreSum >= talkScoreSum * 1.1f && snoreScoreSum >= 0.8f -> AudioEventType.SNORE
-        talkScoreSum >= 0.8f -> AudioEventType.SLEEP_TALK
-        else -> AudioEventType.SOUND_EVENT
+    /**
+     * Classifies the captured clip or returns null to drop unnecessary rustle/click noise.
+     */
+    private fun classifyEvent(): AudioEventType? {
+        // Require at least ~160ms of non-noise tonal/snore energy (5 x 32ms sub-frames)
+        if (validSubFrames < 5) {
+            return null
+        }
+
+        val totalAll = snoreEnergySum + voiceEnergySum + noiseEnergySum + 1e-12
+        val noiseRatio = noiseEnergySum / totalAll
+        if (noiseRatio > 0.38) {
+            // Broadband bedsheet rustle, fan gust, or sharp click — discard
+            return null
+        }
+
+        val tonalTotal = snoreEnergySum + voiceEnergySum + 1e-12
+        val snoreRatio = snoreEnergySum / tonalTotal
+        val modulation = computeModulationDepth(subFrameRmsList)
+
+        return when {
+            // Snoring has strong low-frequency energy (75-300 Hz) even if breath harmonics exist
+            snoreRatio >= 0.42 || snoreSubFrames > voiceSubFrames * 1.15 -> AudioEventType.SNORE
+
+            // Sleep talk has dominant formant energy (450-1750 Hz) + syllable modulation
+            voiceSubFrames >= 4 && snoreRatio < 0.38 && modulation >= 0.22f -> AudioEventType.SLEEP_TALK
+
+            // Shorter or unmodulated mid-band vocalization (e.g. single word / sigh)
+            voiceSubFrames >= 5 && snoreRatio < 0.34 -> AudioEventType.SLEEP_TALK
+
+            else -> AudioEventType.SOUND_EVENT
+        }
+    }
+
+    private fun computeModulationDepth(values: List<Float>): Float {
+        if (values.size < 4) return 0f
+        val mean = values.average()
+        if (mean <= 1e-5) return 0f
+        var varSum = 0.0
+        for (v in values) {
+            val d = v - mean
+            varSum += d * d
+        }
+        val std = sqrt(varSum / values.size)
+        return (std / mean).toFloat()
     }
 
     companion object {
+        private val SNORE_FREQS = doubleArrayOf(100.0, 150.0, 200.0, 260.0)
+        private val VOICE_FREQS = doubleArrayOf(450.0, 750.0, 1150.0, 1750.0)
+        private val NOISE_FREQS = doubleArrayOf(3000.0, 4200.0, 5600.0)
+
+        /**
+         * Computes summed normalized Goertzel spectral power across [targetFreqs] on a Hann-windowed frame.
+         */
+        fun goertzelBandEnergy(
+            samples: DoubleArray,
+            offset: Int,
+            length: Int,
+            sampleRate: Int,
+            targetFreqs: DoubleArray
+        ): Double {
+            if (length <= 0) return 0.0
+            var totalPower = 0.0
+            for (freq in targetFreqs) {
+                val omega = (2.0 * PI * freq) / sampleRate
+                val coeff = 2.0 * cos(omega)
+                var q1 = 0.0
+                var q2 = 0.0
+                for (n in 0 until length) {
+                    val window = 0.5 * (1.0 - cos((2.0 * PI * n) / (length - 1).coerceAtLeast(1)))
+                    val q0 = coeff * q1 - q2 + samples[offset + n] * window
+                    q2 = q1
+                    q1 = q0
+                }
+                val power = (q1 * q1 + q2 * q2 - q1 * q2 * coeff) / (length * length)
+                totalPower += max(0.0, power)
+            }
+            return totalPower
+        }
+
         fun computeZeroCrossingHz(pcm: ShortArray, count: Int, sampleRate: Int): Float {
             if (count <= 1) return 0f
             var zeroCrossings = 0

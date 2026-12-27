@@ -7,6 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.PI
 import kotlin.math.sin
+import kotlin.random.Random
 
 class AudioEventDetectorTest {
 
@@ -18,24 +19,48 @@ class AudioEventDetectorTest {
             (sin(2.0 * PI * freqHz * i / sampleRate) * amplitude).toInt().toShort()
         }
 
-    private fun quietFrame(): ShortArray = sineFrame(100.0, 20.0) // ~-67 dBFS
+    private fun snoreWithBreathHarmonicsFrame(): ShortArray =
+        ShortArray(frameSize) { i ->
+            val fundamental = sin(2.0 * PI * 150.0 * i / sampleRate) * 9_500.0
+            val harmonic = sin(2.0 * PI * 250.0 * i / sampleRate) * 4_500.0
+            val breath = sin(2.0 * PI * 1200.0 * i / sampleRate) * 2_800.0
+            (fundamental + harmonic + breath).toInt().coerceIn(-32767, 32767).toShort()
+        }
+
+    private fun modulatedSpeechFrame(frameIdx: Int): ShortArray =
+        ShortArray(frameSize) { i ->
+            // Simulate syllable envelope modulation across 32ms sub-frames (loud -> pause -> loud)
+            val sub = i / 512
+            val env = if ((sub + frameIdx) % 3 == 0) 0.12 else 1.0
+            val f1 = sin(2.0 * PI * 750.0 * i / sampleRate) * 8_000.0
+            val f2 = sin(2.0 * PI * 1150.0 * i / sampleRate) * 5_500.0
+            ((f1 + f2) * env).toInt().coerceIn(-32767, 32767).toShort()
+        }
+
+    private fun broadbandRustleFrame(seed: Int): ShortArray {
+        val rng = Random(seed)
+        return ShortArray(frameSize) {
+            // High-frequency broadband rustle / friction
+            val n = (rng.nextDouble() * 2.0 - 1.0) * 8_500.0
+            val hf = sin(2.0 * PI * 4200.0 * it / sampleRate) * 6_500.0
+            (n + hf).toInt().coerceIn(-32767, 32767).toShort()
+        }
+    }
+
+    private fun quietFrame(): ShortArray = sineFrame(100.0, 20.0)
 
     @Test
-    fun `detects low frequency loud burst as snore with pre-roll`() {
+    fun `snore with breathy high-frequency harmonics classifies as SNORE not SLEEP_TALK`() {
         val detector = AudioEventDetector(sampleRate = sampleRate, preRollSeconds = 0.5f, cooldownMs = 5_000L)
         var t = 10_000L
-        // Seed quiet pre-roll
         repeat(4) {
             assertNull(detector.processFrame(quietFrame(), frameSize, t, true))
             t += 250L
         }
-        // Trigger loud 150 Hz snore-like frames (3 frames = 750ms)
-        val snore = sineFrame(150.0, 12_000.0)
         repeat(3) {
-            assertNull(detector.processFrame(snore, frameSize, t, true))
+            assertNull(detector.processFrame(snoreWithBreathHarmonicsFrame(), frameSize, t, true))
             t += 250L
         }
-        // Trailing silence until clip finalizes
         var event: RecordedAudioEvent? = null
         for (i in 0..10) {
             event = detector.processFrame(quietFrame(), frameSize, t, true)
@@ -44,21 +69,19 @@ class AudioEventDetectorTest {
         }
         assertNotNull("Expected snore event to be emitted", event)
         assertEquals(AudioEventType.SNORE, event!!.eventType)
-        // Pre-roll + active frames + silence tail should be longer than just the 3 active frames
         assertTrue(event.samples.size > frameSize * 5)
     }
 
     @Test
-    fun `detects mid frequency loud burst as sleep talk`() {
+    fun `modulated mid-frequency vocal speech classifies as SLEEP_TALK`() {
         val detector = AudioEventDetector(sampleRate = sampleRate, preRollSeconds = 0.25f, cooldownMs = 5_000L)
         var t = 10_000L
         repeat(3) {
             detector.processFrame(quietFrame(), frameSize, t, true)
             t += 250L
         }
-        val voice = sineFrame(600.0, 10_000.0)
-        repeat(3) {
-            detector.processFrame(voice, frameSize, t, true)
+        repeat(4) { idx ->
+            detector.processFrame(modulatedSpeechFrame(idx), frameSize, t, true)
             t += 250L
         }
         var event: RecordedAudioEvent? = null
@@ -72,6 +95,26 @@ class AudioEventDetectorTest {
     }
 
     @Test
+    fun `broadband bedsheet rustle is rejected and not saved as SLEEP_TALK`() {
+        val detector = AudioEventDetector(sampleRate = sampleRate, preRollSeconds = 0.25f, cooldownMs = 5_000L)
+        var t = 10_000L
+        repeat(3) {
+            detector.processFrame(quietFrame(), frameSize, t, true)
+            t += 250L
+        }
+        repeat(4) { idx ->
+            val res = detector.processFrame(broadbandRustleFrame(idx + 1), frameSize, t, true)
+            assertNull("Rustle should not emit a clip", res)
+            t += 250L
+        }
+        for (i in 0..10) {
+            val res = detector.processFrame(quietFrame(), frameSize, t, true)
+            assertNull("Rustle should be discarded, not saved as Sleep Talk", res)
+            t += 250L
+        }
+    }
+
+    @Test
     fun `respects recordingEnabled false and cooldown`() {
         val detector = AudioEventDetector(sampleRate = sampleRate, preRollSeconds = 0.25f, cooldownMs = 20_000L)
         var t = 10_000L
@@ -79,7 +122,6 @@ class AudioEventDetectorTest {
             detector.processFrame(quietFrame(), frameSize, t, false)
             t += 250L
         }
-        // Loud event while disabled produces nothing
         val snore = sineFrame(150.0, 12_000.0)
         repeat(4) {
             assertNull(detector.processFrame(snore, frameSize, t, false))
@@ -89,7 +131,6 @@ class AudioEventDetectorTest {
             assertNull(detector.processFrame(quietFrame(), frameSize, t, false))
             t += 250L
         }
-        // Record one event when enabled
         repeat(3) {
             detector.processFrame(snore, frameSize, t, true)
             t += 250L
@@ -101,7 +142,6 @@ class AudioEventDetectorTest {
             t += 250L
         }
         assertNotNull(first)
-        // Immediate second event inside cooldown should be ignored
         t += 1_000L
         repeat(3) {
             detector.processFrame(snore, frameSize, t, true)

@@ -3,7 +3,7 @@ name: Android CI
 on:
   push:
     branches: [ main ]
-    tags: [ 'initial', 'initial-*', 'v*' ]
+    tags: [ 'initial', 'initial-*', 'v*', '0.*' ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:

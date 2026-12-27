@@ -80,6 +80,7 @@ class AlarmActivity : ComponentActivity() {
     private var wakeReason: String = "Scheduled alarm time"
     private var snoozeMinutes: Int = 9
     private var isPreviewMode: Boolean = false
+    private var isLightAlarm: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -87,16 +88,34 @@ class AlarmActivity : ComponentActivity() {
         AmbientSoundPlayer.stop()
 
         isPreviewMode = intent.getBooleanExtra(EXTRA_PREVIEW_MODE, false)
+        isLightAlarm = intent.getBooleanExtra(AlarmReceiver.EXTRA_IS_LIGHT_ALARM, isPreviewMode)
         sessionId = intent.getLongExtra(AlarmReceiver.EXTRA_SESSION_ID, -1L)
         wakeReason = intent.getStringExtra(AlarmReceiver.EXTRA_WAKE_REASON)
-            ?: if (isPreviewMode) "Alarm preview • Slide to close" else "Scheduled alarm time"
+            ?: if (isPreviewMode) "Light alarm preview • Slide to close" else "Scheduled alarm time"
 
         lifecycleScope.launch {
             val settings = (application as SleepPulseApp).repository.settings.first()
             snoozeMinutes = settings.snoozeMinutes
-            startGentleAlarmSound(settings.alarmToneUri, settings.fadeInSeconds)
+            val rampSeconds = if (isLightAlarm) {
+                if (isPreviewMode) 30 else settings.lightAlarmRampMinutes * 60
+            } else {
+                settings.fadeInSeconds
+            }
+            startGentleAlarmSound(
+                uriString = settings.alarmToneUri,
+                fadeInSeconds = rampSeconds,
+                initialVolume = if (isLightAlarm) 0.03f else 0.05f
+            )
             if (settings.vibrateOnAlarm) {
-                startVibration()
+                if (isLightAlarm && rampSeconds > 10) {
+                    // Delay vibration until 60% into the gentle Light Alarm ramp
+                    lifecycleScope.launch {
+                        delay((rampSeconds * 600L))
+                        startVibration()
+                    }
+                } else {
+                    startVibration()
+                }
             }
         }
 
@@ -106,6 +125,7 @@ class AlarmActivity : ComponentActivity() {
                     reason = wakeReason,
                     snoozeMinutes = snoozeMinutes,
                     isPreviewMode = isPreviewMode,
+                    isLightAlarm = isLightAlarm,
                     onSnooze = { snoozeAlarm() },
                     onDismiss = { dismissAlarm() }
                 )
@@ -129,7 +149,11 @@ class AlarmActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
-    private fun startGentleAlarmSound(uriString: String?, fadeInSeconds: Int) {
+    private fun startGentleAlarmSound(
+        uriString: String?,
+        fadeInSeconds: Int,
+        initialVolume: Float = 0.05f
+    ) {
         val uri: Uri = uriString?.let { Uri.parse(it) }
             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
@@ -145,7 +169,7 @@ class AlarmActivity : ComponentActivity() {
                 )
                 setDataSource(this@AlarmActivity, uri)
                 isLooping = true
-                val initVol = if (fadeInSeconds > 0) 0.05f else 1f
+                val initVol = if (fadeInSeconds > 0) initialVolume else 1f
                 setVolume(initVol, initVol)
                 prepare()
                 start()
@@ -154,11 +178,14 @@ class AlarmActivity : ComponentActivity() {
 
             if (fadeInSeconds > 0) {
                 fadeJob = lifecycleScope.launch {
-                    val steps = maxOf(10, fadeInSeconds * 2)
+                    val steps = maxOf(20, fadeInSeconds * 2)
                     val stepDelay = (fadeInSeconds * 1000L) / steps
                     for (i in 1..steps) {
                         if (!isActive) break
-                        val vol = (0.05f + 0.95f * (i.toFloat() / steps)).coerceIn(0f, 1f)
+                        val t = i.toFloat() / steps
+                        // Smooth quadratic curve so early Light Alarm stays whisper-soft
+                        val curved = t * t
+                        val vol = (initialVolume + (1f - initialVolume) * curved).coerceIn(0f, 1f)
                         try { player.setVolume(vol, vol) } catch (_: Throwable) { break }
                         delay(stepDelay)
                     }
@@ -205,6 +232,7 @@ class AlarmActivity : ComponentActivity() {
     private fun dismissAlarm() {
         stopOutputs()
         if (!isPreviewMode) {
+            SmartAlarmScheduler.cancelAlarm(this)
             SleepTrackingService.stop(this, wakeReason)
             val mainIntent = Intent(this, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -230,6 +258,7 @@ private fun AlarmScreen(
     reason: String,
     snoozeMinutes: Int,
     isPreviewMode: Boolean = false,
+    isLightAlarm: Boolean = false,
     onSnooze: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -264,7 +293,11 @@ private fun AlarmScreen(
                 Icon(Icons.Rounded.WbSunny, contentDescription = null, tint = SleepColors.Sunset, modifier = Modifier.size(34.dp))
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = if (isPreviewMode) "ALARM PREVIEW" else "GOOD MORNING",
+                    text = when {
+                        isPreviewMode -> "LIGHT ALARM PREVIEW"
+                        isLightAlarm -> "LIGHT ALARM • GENTLE WAKE"
+                        else -> "GOOD MORNING"
+                    },
                     style = MaterialTheme.typography.labelLarge,
                     color = SleepColors.SunsetSoft,
                     letterSpacing = 2.sp

@@ -65,6 +65,8 @@ fun SettingsScreen(
     settings: UserSettings,
     sessionCount: Int,
     onUpdateSleepGoal: (Float) -> Unit,
+    onUpdateWakeWindow: (Int) -> Unit,
+    onUpdateLightAlarmRamp: (Int) -> Unit,
     onUpdateSnoozeMinutes: (Int) -> Unit,
     onUpdateFadeInSeconds: (Int) -> Unit,
     onUpdateVibrate: (Boolean) -> Unit,
@@ -190,7 +192,48 @@ fun SettingsScreen(
                     }
                 RowDivider()
                 Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                    Text("Gentle fade-in", style = MaterialTheme.typography.bodyLarge)
+                    Text("Smart wake window (${if (settings.wakeWindowMinutes == 0) "Off" else "${settings.wakeWindowMinutes}m before"})", style = MaterialTheme.typography.bodyLarge)
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(0, 15, 30, 45, 60).forEach { min ->
+                            FilterChip(
+                                selected = settings.wakeWindowMinutes == min,
+                                onClick = { onUpdateWakeWindow(min) },
+                                label = { Text(if (min == 0) "Off" else "${min}m") },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = SleepColors.SunsetDim,
+                                    selectedLabelColor = SleepColors.SunsetSoft
+                                )
+                            )
+                        }
+                    }
+                }
+                RowDivider()
+                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Text("Light alarm gradual ramp (${settings.lightAlarmRampMinutes}m)", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        "Starts at 3% volume and rises smoothly before vibration",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = SleepColors.TextMuted
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(1, 3, 5, 10).forEach { min ->
+                            FilterChip(
+                                selected = settings.lightAlarmRampMinutes == min,
+                                onClick = { onUpdateLightAlarmRamp(min) },
+                                label = { Text("${min}m") },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = SleepColors.SkyDim,
+                                    selectedLabelColor = SleepColors.Sky
+                                )
+                            )
+                        }
+                    }
+                }
+                RowDivider()
+                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Text("Hard alarm fade-in", style = MaterialTheme.typography.bodyLarge)
                     Spacer(Modifier.height(6.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(0, 30, 60, 120).forEach { sec ->

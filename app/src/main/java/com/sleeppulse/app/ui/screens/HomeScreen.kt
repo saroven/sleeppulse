@@ -95,6 +95,7 @@ fun HomeScreen(
     isTracking: Boolean,
     onUpdateAlarmTime: (Int, Int) -> Unit,
     onUpdateWakeWindow: (Int) -> Unit,
+    onUpdateLightAlarmRamp: (Int) -> Unit,
     onUpdateTrackingMode: (TrackingMode) -> Unit,
     onToggleRecordClips: (Boolean) -> Unit,
     onToggleAmbient: (AmbientSound) -> Unit,
@@ -462,12 +463,27 @@ fun HomeScreen(
                         Text("Tracking & Smart Window", style = MaterialTheme.typography.titleLarge)
 
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("Wake-up window", style = MaterialTheme.typography.labelLarge, color = SleepColors.TextSecondary)
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                listOf(0, 15, 30, 45).forEach { min ->
+                                Text("Smart wake-up window", style = MaterialTheme.typography.labelLarge, color = SleepColors.TextSecondary)
+                                Text(
+                                    text = if (settings.wakeWindowMinutes > 0) {
+                                        TimeFormatter.formatWindowRange(context, nextAlarmMs, settings.wakeWindowMinutes)
+                                    } else {
+                                        "Off (Exact time)"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = SleepColors.SunsetSoft
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                listOf(0, 15, 30, 45, 60).forEach { min ->
                                     FilterChip(
                                         selected = settings.wakeWindowMinutes == min,
                                         onClick = { onUpdateWakeWindow(min) },
@@ -478,6 +494,46 @@ fun HomeScreen(
                                             selectedLabelColor = SleepColors.SunsetSoft
                                         )
                                     )
+                                }
+                            }
+                            Slider(
+                                value = settings.wakeWindowMinutes.toFloat(),
+                                onValueChange = { raw ->
+                                    val snapped = ((raw / 5f).toInt() * 5).coerceIn(0, 60)
+                                    onUpdateWakeWindow(snapped)
+                                },
+                                valueRange = 0f..60f,
+                                steps = 11,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = SleepColors.Sunset,
+                                    activeTrackColor = SleepColors.Sunset
+                                )
+                            )
+                        }
+
+                        if (settings.wakeWindowMinutes > 0) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    "Light alarm gradual ramp (${settings.lightAlarmRampMinutes}m)",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = SleepColors.TextSecondary
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    listOf(1, 3, 5, 10).forEach { min ->
+                                        FilterChip(
+                                            selected = settings.lightAlarmRampMinutes == min,
+                                            onClick = { onUpdateLightAlarmRamp(min) },
+                                            label = { Text("${min}m") },
+                                            modifier = Modifier.weight(1f),
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = SleepColors.SkyDim,
+                                                selectedLabelColor = SleepColors.Sky
+                                            )
+                                        )
+                                    }
                                 }
                             }
                         }

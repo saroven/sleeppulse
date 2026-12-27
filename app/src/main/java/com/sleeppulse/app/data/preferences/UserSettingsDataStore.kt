@@ -19,7 +19,7 @@ private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(na
 data class UserSettings(
     val alarmHour: Int = 7,
     val alarmMinute: Int = 0,
-    val wakeWindowMinutes: Int = 30,
+    val wakeWindowMinutes: Int = 15,
     val trackingMode: TrackingMode = TrackingMode.HYBRID,
     val sleepGoalHours: Float = 8.0f,
     val snoozeMinutes: Int = 9,
@@ -32,7 +32,8 @@ data class UserSettings(
     val recordAudioClips: Boolean = true,
     val clipSensitivity: Int = 1, // 0 = Low, 1 = Medium, 2 = High
     val clipRetentionDays: Int = 14,
-    val onboardingCompleted: Boolean = false
+    val onboardingCompleted: Boolean = false,
+    val lightAlarmRampMinutes: Int = 5
 )
 
 class UserSettingsDataStore(private val context: Context) {
@@ -54,13 +55,14 @@ class UserSettingsDataStore(private val context: Context) {
         val CLIP_SENSITIVITY = intPreferencesKey("clip_sensitivity")
         val CLIP_RETENTION_DAYS = intPreferencesKey("clip_retention_days")
         val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
+        val LIGHT_ALARM_RAMP_MINUTES = intPreferencesKey("light_alarm_ramp_minutes")
     }
 
     val settings: Flow<UserSettings> = context.dataStore.data.map { prefs ->
         UserSettings(
             alarmHour = prefs[Keys.ALARM_HOUR] ?: 7,
             alarmMinute = prefs[Keys.ALARM_MINUTE] ?: 0,
-            wakeWindowMinutes = prefs[Keys.WAKE_WINDOW_MINUTES] ?: 30,
+            wakeWindowMinutes = prefs[Keys.WAKE_WINDOW_MINUTES] ?: 15,
             trackingMode = TrackingMode.fromName(prefs[Keys.TRACKING_MODE] ?: TrackingMode.HYBRID.name),
             sleepGoalHours = prefs[Keys.SLEEP_GOAL_HOURS] ?: 8.0f,
             snoozeMinutes = prefs[Keys.SNOOZE_MINUTES] ?: 9,
@@ -73,7 +75,8 @@ class UserSettingsDataStore(private val context: Context) {
             recordAudioClips = prefs[Keys.RECORD_AUDIO_CLIPS] ?: true,
             clipSensitivity = prefs[Keys.CLIP_SENSITIVITY] ?: 1,
             clipRetentionDays = prefs[Keys.CLIP_RETENTION_DAYS] ?: 14,
-            onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false
+            onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
+            lightAlarmRampMinutes = prefs[Keys.LIGHT_ALARM_RAMP_MINUTES] ?: 5
         )
     }
 
@@ -136,5 +139,9 @@ class UserSettingsDataStore(private val context: Context) {
 
     suspend fun updateOnboardingCompleted(completed: Boolean) {
         context.dataStore.edit { it[Keys.ONBOARDING_COMPLETED] = completed }
+    }
+
+    suspend fun updateLightAlarmRampMinutes(minutes: Int) {
+        context.dataStore.edit { it[Keys.LIGHT_ALARM_RAMP_MINUTES] = minutes.coerceIn(1, 15) }
     }
 }

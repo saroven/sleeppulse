@@ -99,6 +99,7 @@ class SleepRepository(
     suspend fun updateClipSensitivity(level: Int) = settingsStore.updateClipSensitivity(level)
     suspend fun updateClipRetentionDays(days: Int) = settingsStore.updateClipRetentionDays(days)
     suspend fun updateOnboardingCompleted(completed: Boolean) = settingsStore.updateOnboardingCompleted(completed)
+    suspend fun updateLightAlarmRampMinutes(minutes: Int) = settingsStore.updateLightAlarmRampMinutes(minutes)
 
     /**
      * Generates 7 realistic sample nights on explicit user request so charts, mood/tag insights,

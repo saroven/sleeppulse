@@ -45,7 +45,7 @@ data class LiveTrackingState(
     val sessionId: Long = -1L,
     val startTimeMillis: Long = 0L,
     val targetAlarmMillis: Long = 0L,
-    val wakeWindowMinutes: Int = 30,
+    val wakeWindowMinutes: Int = 15,
     val trackingMode: TrackingMode = TrackingMode.HYBRID,
     val currentStage: SleepStage = SleepStage.AWAKE,
     val latestMovement: Float = 0f,
@@ -79,7 +79,7 @@ class SleepTrackingService : Service() {
 
     private var activeSessionId: Long = -1L
     private var targetAlarmMillis: Long = 0L
-    private var wakeWindowMinutes: Int = 30
+    private var wakeWindowMinutes: Int = 15
     private var trackingMode: TrackingMode = TrackingMode.HYBRID
     private var snoreEventsCount: Int = 0
     private var clipsRecordedCount: Int = 0
@@ -335,8 +335,15 @@ class SleepTrackingService : Service() {
             if (decision.shouldWake) {
                 alarmAlreadyFired = true
                 _liveState.value = _liveState.value.copy(alarmTriggered = true)
-                SmartAlarmScheduler.cancelAlarm(this)
-                AlarmReceiver.triggerAlarmUi(this, activeSessionId, decision.reason)
+                if (!decision.isLightAlarm) {
+                    SmartAlarmScheduler.cancelAlarm(this)
+                }
+                AlarmReceiver.triggerAlarmUi(
+                    context = this,
+                    sessionId = activeSessionId,
+                    reason = decision.reason,
+                    isLightAlarm = decision.isLightAlarm
+                )
             }
         }
     }

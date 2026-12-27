@@ -118,6 +118,10 @@ class SleepViewModel(application: Application) : AndroidViewModel(application) {
         repository.updateClipRetentionDays(days)
     }
 
+    fun updateLightAlarmRampMinutes(minutes: Int) = viewModelScope.launch {
+        repository.updateLightAlarmRampMinutes(minutes)
+    }
+
     fun startSleepTracking(context: Context) {
         val s = settings.value
         val targetMs = SmartAlarmScheduler.nextAlarmMillis(s.alarmHour, s.alarmMinute)

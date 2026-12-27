@@ -33,20 +33,34 @@ class MicrophoneAnalyzer(
         val minBuf = AudioRecord.getMinBufferSize(sampleRate, channelConfig, encoding)
         if (minBuf <= 0) return false
 
-        val record = try {
-            AudioRecord(
-                MediaRecorder.AudioSource.MIC,
-                sampleRate,
-                channelConfig,
-                encoding,
-                maxOf(minBuf * 2, sampleRate)
-            )
-        } catch (_: Throwable) {
-            return false
+        val sources = listOf(
+            MediaRecorder.AudioSource.UNPROCESSED,
+            MediaRecorder.AudioSource.VOICE_RECOGNITION,
+            MediaRecorder.AudioSource.MIC
+        )
+
+        var record: AudioRecord? = null
+        for (src in sources) {
+            val candidate = try {
+                AudioRecord(
+                    src,
+                    sampleRate,
+                    channelConfig,
+                    encoding,
+                    maxOf(minBuf * 2, sampleRate)
+                )
+            } catch (_: Throwable) {
+                null
+            }
+            if (candidate != null && candidate.state == AudioRecord.STATE_INITIALIZED) {
+                record = candidate
+                break
+            } else {
+                candidate?.release()
+            }
         }
 
-        if (record.state != AudioRecord.STATE_INITIALIZED) {
-            record.release()
+        if (record == null) {
             return false
         }
 
