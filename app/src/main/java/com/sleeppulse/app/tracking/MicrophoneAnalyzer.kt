@@ -34,9 +34,9 @@ class MicrophoneAnalyzer(
         if (minBuf <= 0) return false
 
         val sources = listOf(
-            MediaRecorder.AudioSource.UNPROCESSED,
+            MediaRecorder.AudioSource.MIC,
             MediaRecorder.AudioSource.VOICE_RECOGNITION,
-            MediaRecorder.AudioSource.MIC
+            MediaRecorder.AudioSource.DEFAULT
         )
 
         var record: AudioRecord? = null

@@ -125,14 +125,14 @@ class AudioEventDetector(
         val rmsDb = if (rms < 1e-5) -90f else (20.0 * log10(rms)).toFloat().coerceIn(-90f, 0f)
 
         val deltaThresholdDb = when (sensitivity) {
-            0 -> 17f
-            2 -> 10f
-            else -> 13f
+            0 -> 14f
+            2 -> 7f
+            else -> 10f
         }
         val minAbsoluteDb = when (sensitivity) {
-            0 -> -34f
-            2 -> -44f
-            else -> -39f
+            0 -> -38f
+            2 -> -50f
+            else -> -44f
         }
 
         val isLoud = rmsDb >= minAbsoluteDb && (rmsDb - ambientFloorDb) >= deltaThresholdDb
@@ -143,9 +143,9 @@ class AudioEventDetector(
             }
 
             if (recordingEnabled && isLoud && clipsSavedCount < maxClipsPerSession && (nowMillis - lastClipSavedMs) >= cooldownMs) {
-                // Pre-check: don't even open a capture if this frame is pure high-freq rustle/hiss
+                // Pre-check: only skip if this frame is overwhelmingly high-freq hiss/rustle
                 val preCheck = analyzeSubFrames(filtered, count)
-                if (preCheck.noiseRatio > 0.45 && preCheck.snoreEnergy < preCheck.noiseEnergy) {
+                if (preCheck.noiseRatio > 0.72 && preCheck.snoreEnergy < preCheck.noiseEnergy * 0.4) {
                     preRollBuffer.write(pcm, count)
                     return null
                 }
@@ -247,7 +247,7 @@ class AudioEventDetector(
             val subRms = sqrt(sq / subLen).toFloat()
             subFrameRmsList.add(subRms)
 
-            if (subRms >= 0.008f) {
+            if (subRms >= 0.0035f) {
                 val sE = goertzelBandEnergy(filtered, offset, subLen, sampleRate, SNORE_FREQS)
                 val vE = goertzelBandEnergy(filtered, offset, subLen, sampleRate, VOICE_FREQS)
                 val nE = goertzelBandEnergy(filtered, offset, subLen, sampleRate, NOISE_FREQS)
@@ -255,7 +255,7 @@ class AudioEventDetector(
                 val nRatio = nE / total
 
                 // Only count non-rustle sub-frames toward vocal/snore classification
-                if (nRatio <= 0.42) {
+                if (nRatio <= 0.65) {
                     validSubFrames++
                     snoreEnergySum += sE
                     voiceEnergySum += vE
@@ -277,14 +277,14 @@ class AudioEventDetector(
      * Classifies the captured clip or returns null to drop unnecessary rustle/click noise.
      */
     private fun classifyEvent(): AudioEventType? {
-        // Require at least ~160ms of non-noise tonal/snore energy (5 x 32ms sub-frames)
-        if (validSubFrames < 5) {
+        // Require at least ~96ms of non-noise tonal/snore energy (3 x 32ms sub-frames)
+        if (validSubFrames < 3) {
             return null
         }
 
         val totalAll = snoreEnergySum + voiceEnergySum + noiseEnergySum + 1e-12
         val noiseRatio = noiseEnergySum / totalAll
-        if (noiseRatio > 0.38) {
+        if (noiseRatio > 0.62) {
             // Broadband bedsheet rustle, fan gust, or sharp click — discard
             return null
         }

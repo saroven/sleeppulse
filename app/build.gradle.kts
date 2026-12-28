@@ -25,8 +25,8 @@ android {
         applicationId = "com.sleeppulse.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = envVersionCode ?: 3
-        versionName = "0.1.0"
+        versionCode = envVersionCode ?: 4
+        versionName = "0.1.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

@@ -163,4 +163,33 @@ class AudioEventDetectorTest {
         ring.write(shortArrayOf(4, 5, 6), 3)
         assertEquals(listOf<Short>(3, 4, 5, 6), ring.snapshot().toList())
     }
+
+    @Test
+    fun `quieter nightstand snore around -40 dBFS with light breath noise still records as SNORE`() {
+        val detector = AudioEventDetector(sampleRate = sampleRate, preRollSeconds = 0.25f, cooldownMs = 5_000L)
+        var t = 10_000L
+        repeat(4) {
+            detector.processFrame(quietFrame(), frameSize, t, true)
+            t += 250L
+        }
+        val rng = Random(42)
+        val softSnore = ShortArray(frameSize) { i ->
+            val f1 = sin(2.0 * PI * 145.0 * i / sampleRate) * 320.0
+            val f2 = sin(2.0 * PI * 220.0 * i / sampleRate) * 180.0
+            val hiss = (rng.nextDouble() * 2.0 - 1.0) * 120.0
+            (f1 + f2 + hiss).toInt().coerceIn(-32767, 32767).toShort()
+        }
+        repeat(3) {
+            detector.processFrame(softSnore, frameSize, t, true)
+            t += 250L
+        }
+        var event: RecordedAudioEvent? = null
+        for (i in 0..10) {
+            event = detector.processFrame(quietFrame(), frameSize, t, true)
+            if (event != null) break
+            t += 250L
+        }
+        assertNotNull("Expected softer nightstand snore to be recorded", event)
+        assertEquals(AudioEventType.SNORE, event!!.eventType)
+    }
 }
